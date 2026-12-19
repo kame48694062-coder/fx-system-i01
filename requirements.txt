@@ -3,5 +3,8 @@ numpy>=1.26
 pyarrow>=14
 pyyaml>=6
 pytest>=8
+# 検証の補助（.claude/skills/README.md）。過学習の点検（T7）
+scipy>=1.10
+overfit-audit==0.4.0
 # Windows（P2のMT5発注・データ取得）でのみ使う
 MetaTrader5>=5.0.45; platform_system == "Windows"
