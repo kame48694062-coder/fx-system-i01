@@ -3,6 +3,7 @@ numpy>=1.26
 pyarrow>=14
 pyyaml>=6
 pytest>=8
+tzdata>=2024.1
 # 検証の補助（.claude/skills/README.md）。過学習の点検（T7）
 scipy>=1.10
 overfit-audit==0.4.0
