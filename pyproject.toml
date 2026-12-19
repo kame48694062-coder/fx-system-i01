@@ -1,0 +1,9 @@
+[project]
+name = "fxsys"
+version = "0.1.0"
+description = "I-01 FX自動売買システム（ルールベース）"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

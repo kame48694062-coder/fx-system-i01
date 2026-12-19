@@ -1,0 +1,50 @@
+# I-01 の設定。値の根拠は docs/decisions.md と docs/spec_I-01.md。
+# 合格基準・リスク設定はユーザーの確認なしに変えない。
+
+symbols: [USDJPY, EURJPY]
+data_source:
+  repo: kame48694062-coder/fx-strategy-data
+  dir: mt5
+  # XMサーバー時間 = UTC+3（EU夏時間中）/ UTC+2（それ以外）。H4の区切りはサーバー時間で作る
+periods:
+  train: ["2019-01-01", "2023-12-31"]
+  test: ["2024-01-01", null]   # 2024年以降でパラメータを決めない
+
+cost:
+  spread_pips_judge: 3.0   # 合格判定に使う
+  spread_pips_ref: 2.0     # 併記
+  slippage_pips: 0.0       # P1で実測に合わせて決める（変えるときは確認）
+
+risk:
+  risk_per_trade: 0.01
+  max_positions_total: 3
+  max_positions_same_pair_same_dir: 2
+  daily_loss_stop: 0.03
+  monthly_loss_stop: 0.06
+  max_drawdown_halt: 0.15
+
+acceptance:   # 事前登録（2026-12-19 確定）
+  test_pf_min: 1.30
+  test_winrate_min: 0.45
+  test_trades_min: 100
+  max_drawdown_max: 0.15
+  wf_profitable_year_ratio_min: 0.70
+  test_over_train_pf_min: 0.70
+  net_sharpe_min: 0.5
+  reproduce_tolerance: 0.10   # 既存MT5検証PFとの差
+
+filters:
+  base: no_session_3   # MA逆・低ボラ・序盤除外
+  compare: [robust4_plus_early]
+  low_vol_ratio: 0.85
+  early_move_ratio: 0.5
+  news_block_minutes: [-30, 60]
+
+rules:
+  S07: {pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
+  S01: {pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 4.0}
+  S18_USDJPY: {pair: USDJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 3.0}
+  S08: {pair: USDJPY, tf: H4, sl_k: 1.5}
+  S02: {pair: USDJPY, tf: H1, adx_min: 20, trend: 200, sl_k: 2.0}
+  S18_EURJPY: {pair: EURJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 2.0}
+  S12_EURJPY: {pair: EURJPY, tf: H1, sl_k: 2.0, tp_k: 3.0, compare_only: true}
