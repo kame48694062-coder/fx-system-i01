@@ -1,0 +1,31 @@
+# 引き継ぎ（別プロジェクトで開発を続けるための手順）
+
+2026-12-19、検討用プロジェクト「FX システム統括検討」で開発の進め方を決め、このリポジトリを作った。開発はユーザーの希望で別プロジェクトに分けて進める。新しいプロジェクトはこのリポジトリだけを見れば始められるように、必要なことをここに書く。
+
+## 現在の状態
+- T1（構成、CLAUDE.md、設定、pytest、CI）完了。次は T2
+- 決定事項: docs/decisions.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
+- フェーズ: docs/dev_plan.md
+
+## 関連する資料（Googleドライブ・スプレッドシート）
+- 統合スプレッドシート「FX AI自動売買 統合検討」id 1YKddeEQXrmeDLr9p_aNMke-fdQCfG0QKLdsen5-N_Yc（戦略エビデンス、評価基準、開発ロードマップ、準備物チェック、更新ログ）
+- 「FX戦略ノウハウ集」id 12K1xQ09n-Hbqbv31VD93-vgKjW3NEDm3H84qmItd2UQ（MT5検証・環境分析。再現の比較先）
+- 仕様書フォルダ id 1HkGNfIK3li47Ed0MjzrYwV0UB9jBDVxL（00共通資料、I-01〜I-04）
+- 評価の採点と重みは検討用プロジェクトの定期レビュー（火・金）が管理する。開発側は変えない
+
+## 新しいプロジェクトでの設定
+1. プロジェクト設定でリポジトリ kame48694062-coder/fx-system-i01（push）と kame48694062-coder/fx-strategy-data（read）を追加する
+2. Google Drive・Google Sheets のコネクタを使えるようにする（スプレッドシート更新に使う。なくても開発は進む）
+3. 下の「毎日の開発タスク」を、新しいスレッドで毎日起動する定期タスクとして設定する（例: 毎朝7:13 JST）
+4. 動き出したら、検討用プロジェクトに残っている一時停止中の同名タスク「I-01 開発 日次タスク（fx-system-i01）」を削除する
+
+## 毎日の開発タスク（定期タスクの指示文）
+I-01 FX自動売買システムを毎日1タスクずつ開発する定期実行です。
+1. GitHub kame48694062-coder/fx-system-i01 を付けてcloneし、CLAUDE.md、docs/handoff.md、docs/decisions.md、docs/spec_I-01.md、docs/spec_common.md、docs/dev_plan.md を読む。
+2. 価格データは kame48694062-coder/fx-strategy-data の mt5/ を読む（読み取りのみ）。
+3. mainと既存PRを見て、docs/spec_I-01.md のタスク一覧で未完了の最も若いタスクを1つだけ進める。
+4. 1タスク1ブランチ1PR、テスト付き。kame48694062-coder をassigneeにする。CIが通ったらスカッシュマージする。
+5. CLAUDE.md の「止まる条件」に当たるときはマージせず止めて、ユーザーに確認する。決定事項（docs/decisions.md）は変えない。
+6. 終わったら docs/handoff.md の「現在の状態」を更新する（同じPRに含める）。フェーズの区切りでは統合スプレッドシートの開発ロードマップと更新ログも更新する。
+7. 日本語で短く報告する: 完了したタスク、PRリンク、次のタスク、止まった理由とユーザーにしてほしいこと。
