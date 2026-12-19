@@ -6,6 +6,16 @@ data_source:
   repo: kame48694062-coder/fx-strategy-data
   dir: mt5
   # XMサーバー時間 = UTC+3（EU夏時間中）/ UTC+2（それ以外）。H4の区切りはサーバー時間で作る
+data:
+  symbols: [USDJPY, EURJPY, EURUSD, GBPUSD]   # S18（通貨強弱）で4ペアを使う
+  start: "2019-01-01"
+  processed_dir: data/processed
+  timeframes: {H1: 1, H4: 4, D1: 24}   # 1本に入るH1の本数。H4・D1はサーバー時間で区切る
+  session:   # 週の取引時間。この範囲でH1が無ければ欠落として記録する
+    tz: America/New_York
+    open: {weekday: 6, hour: 17}    # 日曜17時（月曜=0）
+    close: {weekday: 4, hour: 17}   # 金曜17時
+  holidays: ["12-24", "12-25", "12-26", "12-31", "01-01", "01-02"]   # サーバー日付。重なる欠落は休場に分類
 periods:
   train: ["2019-01-01", "2023-12-31"]
   test: ["2024-01-01", null]   # 2024年以降でパラメータを決めない
