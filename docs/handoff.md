@@ -9,9 +9,13 @@
   - 作り直し: `python -m fxsys.data.ingest --src ../fx-strategy-data/mt5`。読み込みは `fxsys.data.ingest.load_bars(symbol, timeframe)`
   - 欠落一覧: docs/data_gaps.md（data/processed/gaps.csv）。年末年始・クリスマスの休場のみ。要確認は GBPUSD の末尾47本（2026-12-16 03:00 UTC 以降が元データに無い）
   - time は足の始まり（UTC）。H4・D1はサーバー時間区切りで、n_h1 列に含まれるH1の本数が入る
-- T3（指標と環境タグ）完了。次は T4（約定シミュレータとコストモデル）
+- T3（指標と環境タグ）完了
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
   - 環境タグは元の環境分析の定義に合わせ済み（2026-12-20 ユーザー回答）: EMA20・50・100・200、UTC22時区切りの日足、250日中央値、前回値幅は直近5日を除く20日間、時間帯は欧米重複がNY8〜12時。元コード（fx-strategy）は未入手で、4時間足の区切りなど未確認の点は docs/spec_env_tags.md の「元の分析との細かな違い」。T5・T6で既存の取引回数・PFと突き合わせる
+- T4（約定シミュレータとコストモデル）完了。次は T5（6ルール＋比較用S12の実装と、既存PFの再現）
+  - `fxsys.backtest.simulator.simulate(bars, signals, pip_size, cost)` が取引一覧を返す。シグナル表は `make_signals(index)` に entry（±1）・sl_dist・tp_dist・exit_long・exit_short を入れる。コストは `CostModel.from_config(cfg["cost"], "judge" または "ref")`
+  - 約定とコストの決まりは docs/spec_backtest.md。スリッページとスワップは config で 0（未設定）のまま。値を入れるときはユーザーに確認する
+  - T5の最初に、既存の検証PFを docs/reference_results.md へ書き出す（スプレッドシートの戦略エビデンス・MT5検証タブ）。差が10%を超えたら止めて報告
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
 - フェーズ: docs/dev_plan.md

@@ -23,7 +23,9 @@ periods:
 cost:
   spread_pips_judge: 3.0   # 合格判定に使う
   spread_pips_ref: 2.0     # 併記
-  slippage_pips: 0.0       # P1で実測に合わせて決める（変えるときは確認）
+  slippage_pips: 0.0       # 1取引（往復）あたり。P1で実測に合わせて決める（変えるときは確認）
+  swap_pips_per_night: {long: 0.0, short: 0.0}   # 受け取りが正。未設定（0）。P1で実測に合わせて決める（変えるときは確認）
+pip_size: {USDJPY: 0.01, EURJPY: 0.01, EURUSD: 0.0001, GBPUSD: 0.0001}   # 1pipの価格幅
 
 risk:
   risk_per_trade: 0.01
