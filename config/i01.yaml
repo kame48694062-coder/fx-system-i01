@@ -50,6 +50,16 @@ filters:
   early_move_ratio: 0.5
   news_block_minutes: [-30, 60]
 
+features:   # 指標と環境タグ（T3）。定義と暫定の値は docs/spec_env_tags.md
+  atr: {period: 14, method: wilder}
+  ma_align: {tf: H4, periods: [20, 50, 200]}   # 暫定。EMAが短い順に並べば整列
+  vol: {tf: D1, atr_period: 14, atr_method: wilder, median_window: 252, median_min_periods: 126}   # 直近1年=252本
+  swing: {tf: D1, lookback_days: 20, swing_days: 5}   # 前回値幅=直近20日で最大の5日間の値幅
+  sessions:   # 暫定。現地時間の [start, end) 時
+    tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
+    europe: {tz: Europe/London, start: 7, end: 16}
+    ny: {tz: America/New_York, start: 8, end: 16}
+
 rules:
   S07: {pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
   S01: {pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 4.0}

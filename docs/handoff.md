@@ -4,11 +4,14 @@
 
 ## 現在の状態
 - T1（構成、CLAUDE.md、設定、pytest、CI）完了
-- T2（足データの取り込み）完了。次は T3（指標と環境タグ）
+- T2（足データの取り込み）完了
   - 4ペアのH1・H4・D1を data/processed/ にParquetで保存（2019-01-02〜2026-12-18、元データの commit は data/processed/manifest.json）
   - 作り直し: `python -m fxsys.data.ingest --src ../fx-strategy-data/mt5`。読み込みは `fxsys.data.ingest.load_bars(symbol, timeframe)`
   - 欠落一覧: docs/data_gaps.md（data/processed/gaps.csv）。年末年始・クリスマスの休場のみ。要確認は GBPUSD の末尾47本（2026-12-16 03:00 UTC 以降が元データに無い）
   - time は足の始まり（UTC）。H4・D1はサーバー時間区切りで、n_h1 列に含まれるH1の本数が入る
+- T3（指標と環境タグ）完了。次は T4（約定シミュレータとコストモデル）
+  - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
+  - ユーザーに確認中: MA整列の期間（仮にEMA20・50・200）、時間帯の境界、ATRの平滑などはノウハウ集に明記がなく、仮の値で固定した（docs/spec_env_tags.md の「暫定の値」）。T5・T6で既存の取引回数・PFと突き合わせる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
 - フェーズ: docs/dev_plan.md

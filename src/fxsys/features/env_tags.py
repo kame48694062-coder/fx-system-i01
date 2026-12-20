@@ -1,0 +1,167 @@
+"""環境タグの計算（T3）。定義は docs/spec_env_tags.md。
+
+タグは「H1の足 t が確定した時点で分かっていること」だけで作る。
+上位足（H4・D1）の値は、その足が閉じてからH1に渡す（join_higher）。
+ここではタグを付けるだけで、売買の可否は決めない（フィルターはT6）。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from fxsys.features.indicators import atr, ema
+
+SESSION_OVERLAP = "overlap"   # 欧米重複
+SESSION_NY = "ny"
+SESSION_EUROPE = "europe"
+SESSION_TOKYO = "tokyo"
+SESSION_OTHER = "other"
+
+
+def ma_alignment(close: pd.Series, periods: list[int]) -> pd.Series:
+    """移動平均（EMA）の並び。短い順に上から並べば +1、下から並べば −1、それ以外は 0。
+
+    いちばん長いEMAが出るまでは NaN。
+    """
+    emas = [ema(close, n) for n in sorted(periods)]
+    up = pd.Series(True, index=close.index)
+    down = pd.Series(True, index=close.index)
+    for shorter, longer in zip(emas[:-1], emas[1:]):
+        up &= shorter > longer
+        down &= shorter < longer
+    out = pd.Series(np.where(up, 1.0, np.where(down, -1.0, 0.0)), index=close.index)
+    return out.where(emas[-1].notna())
+
+
+def vol_ratio(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    atr_period: int,
+    median_window: int,
+    median_min_periods: int,
+    atr_method: str = "wilder",
+) -> pd.Series:
+    """ATR ÷ 直近 median_window 本のATRの中央値（今の足を含む過去だけ）。"""
+    a = atr(high, low, close, atr_period, atr_method)
+    return a / a.rolling(median_window, min_periods=median_min_periods).median()
+
+
+def swing_levels(
+    high: pd.Series, low: pd.Series, close: pd.Series, lookback: int, swing: int
+) -> pd.DataFrame:
+    """前回値幅と、今回の進みの基準になる高安値（日足で使う）。
+
+    - prev_up / prev_down: 直近 lookback 本のうち、swing 本間の終値の上昇幅・下落幅の最大
+    - high_n / low_n: 直近 lookback 本の高値・安値
+    """
+    move = close - close.shift(swing)
+    return pd.DataFrame(
+        {
+            "prev_up": move.clip(lower=0).rolling(lookback, min_periods=lookback).max(),
+            "prev_down": (-move).clip(lower=0).rolling(lookback, min_periods=lookback).max(),
+            "high_n": high.rolling(lookback, min_periods=lookback).max(),
+            "low_n": low.rolling(lookback, min_periods=lookback).min(),
+        }
+    )
+
+
+def session_tag(times_utc: pd.Series | pd.DatetimeIndex, sessions: dict[str, Any]) -> pd.Series:
+    """時刻（UTC）の時間帯タグ。各市場の現地時間で判定するので夏時間は自動で切り替わる。
+
+    欧州とNYが両方開いていれば overlap、以下 ny、europe、tokyo、どれでもなければ other。
+    """
+    idx = pd.DatetimeIndex(times_utc)
+
+    def inside(name: str) -> np.ndarray:
+        s = sessions[name]
+        hour = idx.tz_convert(s["tz"]).hour
+        return np.asarray((hour >= s["start"]) & (hour < s["end"]))
+
+    eu, ny, tokyo = inside("europe"), inside("ny"), inside("tokyo")
+    tag = np.select(
+        [eu & ny, ny, eu, tokyo],
+        [SESSION_OVERLAP, SESSION_NY, SESSION_EUROPE, SESSION_TOKYO],
+        default=SESSION_OTHER,
+    )
+    index = times_utc.index if isinstance(times_utc, pd.Series) else None
+    return pd.Series(tag, index=index, dtype="object")
+
+
+def join_higher(
+    lower: pd.DataFrame, higher: pd.DataFrame, lower_hours: int, higher_hours: int
+) -> pd.DataFrame:
+    """上位足の値を下位足に渡す。上位足が閉じた後の下位足にだけ渡る。
+
+    両方とも server_time（足の始まり）を持つこと。higher の server_time 以外の列を、
+    lower の各行（足の終わり）以前に閉じた最後の上位足から取る。返り値は lower と同じ行順。
+    """
+    left = pd.DataFrame(
+        {"_end": lower["server_time"].to_numpy() + pd.Timedelta(hours=lower_hours), "_row": np.arange(len(lower))}
+    )
+    right = higher.drop(columns=["server_time"]).copy()
+    right["_end"] = higher["server_time"].to_numpy() + pd.Timedelta(hours=higher_hours)
+    if not left["_end"].is_monotonic_increasing or not right["_end"].is_monotonic_increasing:
+        raise ValueError("join_higher: server_time が昇順でない")
+    out = pd.merge_asof(left, right, on="_end", direction="backward")
+    return out.sort_values("_row").drop(columns=["_end", "_row"]).set_index(lower.index)
+
+
+def _flag(cond: pd.Series, known: pd.Series) -> pd.Series:
+    """値が分からない行を NA にした真偽値。"""
+    return cond.astype("boolean").where(known)
+
+
+def build_env_tags(h1: pd.DataFrame, h4: pd.DataFrame, d1: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+    """H1の各足が確定した時点の環境タグ。1行がH1の1本に対応する。
+
+    列:
+    - ma_align_h4: 4時間足のMAの並び（+1 上向き、−1 下向き、0 混在）
+    - vol_ratio / vol_low: 日足ATR÷1年中央値と、それが閾値未満か
+    - prev_up / prev_down: 前回の同方向値幅（買い用・売り用）
+    - progress_long / progress_short: 今回の進み÷前回値幅（買い用・売り用）
+    - early_long / early_short: 上の比が閾値未満（序盤）か
+    - session_next: 次の足が始まる時刻（＝通常の約定時刻）の時間帯
+    分からない値は NaN / NA のまま返す。
+    """
+    f = cfg["features"]
+    filt = cfg["filters"]
+    hours = cfg["data"]["timeframes"]
+
+    ma = pd.DataFrame(
+        {"server_time": h4["server_time"], "ma_align_h4": ma_alignment(h4["close"], f["ma_align"]["periods"])}
+    )
+    v, s = f["vol"], f["swing"]
+    daily = swing_levels(d1["high"], d1["low"], d1["close"], s["lookback_days"], s["swing_days"])
+    daily["vol_ratio"] = vol_ratio(
+        d1["high"], d1["low"], d1["close"], v["atr_period"], v["median_window"], v["median_min_periods"], v["atr_method"]
+    )
+    daily["server_time"] = d1["server_time"]
+
+    out = h1[["time", "server_time"]].copy()
+    out["ma_align_h4"] = join_higher(h1, ma, hours["H1"], hours["H4"])["ma_align_h4"]
+    dj = join_higher(h1, daily, hours["H1"], hours["D1"])
+    out["vol_ratio"] = dj["vol_ratio"]
+    out["vol_low"] = _flag(dj["vol_ratio"] < filt["low_vol_ratio"], dj["vol_ratio"].notna())
+    out["prev_up"] = dj["prev_up"]
+    out["prev_down"] = dj["prev_down"]
+    long_move = (h1["close"] - dj["low_n"]).clip(lower=0)
+    short_move = (dj["high_n"] - h1["close"]).clip(lower=0)
+    out["progress_long"] = long_move / dj["prev_up"].where(dj["prev_up"] > 0)
+    out["progress_short"] = short_move / dj["prev_down"].where(dj["prev_down"] > 0)
+    for side in ("long", "short"):
+        ratio = out[f"progress_{side}"]
+        out[f"early_{side}"] = _flag(ratio < filt["early_move_ratio"], ratio.notna())
+    out["session_next"] = session_tag(h1["time"] + pd.Timedelta(hours=hours["H1"]), f["sessions"])
+    return out
+
+
+def load_env_tags(symbol: str, cfg: dict[str, Any] | None = None) -> pd.DataFrame:
+    """data/processed の足から環境タグを作る。"""
+    from fxsys.config import load_config
+    from fxsys.data.ingest import load_bars
+
+    cfg = cfg or load_config()
+    return build_env_tags(load_bars(symbol, "H1"), load_bars(symbol, "H4"), load_bars(symbol, "D1"), cfg)
