@@ -49,8 +49,15 @@ def true_range(high: pd.Series, low: pd.Series, close: pd.Series) -> pd.Series:
 
 
 def atr(high: pd.Series, low: pd.Series, close: pd.Series, n: int, method: str = "wilder") -> pd.Series:
-    """ATR。method は "wilder"（ワイルダー平滑）か "sma"（MT5の iATR と同じ単純平均）。"""
+    """ATR。method は次のどれか。
+
+    - "ewm": 係数 1/n の指数平均で、最初のTRが初期値（元の検証コード engine.py と同じ。最初の足から値が出る）
+    - "wilder": 最初の n 本の平均を初期値にするワイルダー平滑（最初の n-1 本は NaN）
+    - "sma": 単純平均（MT5の iATR と同じ）
+    """
     tr = true_range(high, low, close)
+    if method == "ewm":
+        return tr.ewm(alpha=1 / n, adjust=False).mean()
     if method == "wilder":
         return wilder(tr, n)
     if method == "sma":
@@ -119,8 +126,11 @@ def ichimoku(
     )
 
 
-def bollinger(close: pd.Series, n: int, k: float) -> pd.DataFrame:
-    """ボリンジャーバンド。標準偏差は母標準偏差（MT5と同じ）。列は mid, upper, lower。"""
+def bollinger(close: pd.Series, n: int, k: float, ddof: int = 0) -> pd.DataFrame:
+    """ボリンジャーバンド。列は mid, upper, lower。
+
+    標準偏差は ddof=0 で母標準偏差（MT5と同じ）、ddof=1 で標本標準偏差（元の検証コード engine.py と同じ）。
+    """
     mid = sma(close, n)
-    sd = close.rolling(n, min_periods=n).std(ddof=0)
+    sd = close.rolling(n, min_periods=n).std(ddof=ddof)
     return pd.DataFrame({"mid": mid, "upper": mid + k * sd, "lower": mid - k * sd})

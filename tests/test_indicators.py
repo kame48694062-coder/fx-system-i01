@@ -38,6 +38,12 @@ def test_atr_sma():
     assert_values(ind.atr(HIGH, LOW, CLOSE, 3, "sma"), [np.nan, np.nan, 4 / 3, 5 / 3, 13 / 6])
 
 
+def test_atr_ewm_matches_original_engine():
+    # 元の検証コード: tr.ewm(alpha=1/n, adjust=False).mean()。最初のTRが初期値で、最初の足から値が出る
+    # 1 → 1+(1.5-1)/3=7/6 → 7/6+(1.5-7/6)/3=23/18 → 23/18+(2-23/18)/3=41/27 → 41/27+(3-41/27)/3=163/81
+    assert_values(ind.atr(HIGH, LOW, CLOSE, 3, "ewm"), [1.0, 7 / 6, 23 / 18, 41 / 27, 163 / 81])
+
+
 def test_atr_unknown_method():
     with pytest.raises(ValueError):
         ind.atr(HIGH, LOW, CLOSE, 3, "x")
@@ -91,6 +97,9 @@ def test_bollinger():
     assert_values(out["mid"], [np.nan, np.nan, np.nan, 2.5])
     assert_values(out["upper"], [np.nan, np.nan, np.nan, 2.5 + 2 * sd])
     assert_values(out["lower"], [np.nan, np.nan, np.nan, 2.5 - 2 * sd])
+    # ddof=1 は標本標準偏差（元の検証コードと同じ）
+    sample = ind.bollinger(pd.Series([1.0, 2.0, 3.0, 4.0]), 4, 2.0, ddof=1)
+    assert_values(sample["upper"], [np.nan, np.nan, np.nan, 2.5 + 2 * np.sqrt(5 / 3)])
 
 
 def test_wilder_skips_leading_nan_and_rejects_inner_nan():
@@ -111,6 +120,7 @@ def test_no_lookahead_when_truncated():
             [
                 ind.ema(c, 20).rename("ema"),
                 ind.atr(h, l, c, 14).rename("atr"),
+                ind.atr(h, l, c, 14, "ewm").rename("atr_ewm"),
                 ind.adx(h, l, c, 14),
                 ind.macd(c, 12, 26, 9),
                 ind.donchian(h, l, 20),
