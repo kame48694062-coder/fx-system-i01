@@ -11,7 +11,8 @@
   - time は足の始まり（UTC）。H4・D1はサーバー時間区切りで、n_h1 列に含まれるH1の本数が入る
 - T3（指標と環境タグ）完了
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
-  - 環境タグは元の環境分析の定義に合わせ済み（2026-12-20 ユーザー回答）: EMA20・50・100・200、UTC22時区切りの日足、250日中央値、前回値幅は直近5日を除く20日間、時間帯は欧米重複がNY8〜12時。元コード（fx-strategy）は未入手で、4時間足の区切りなど未確認の点は docs/spec_env_tags.md の「元の分析との細かな違い」。T5・T6で既存の取引回数・PFと突き合わせる
+  - 環境タグは元の環境分析のコードと突き合わせ済み（2026-12-21。env_analysis.py と engine.py の全文は https://claude.ai/artifact/5UuDoYewiWW6TkAb8jb3gX ）: 4時間足はUTC 0・4・8…時区切り、日足はUTC22時区切り（どちらもH1から作る。T2の H4・D1 とは別）、EMA20・50・100・200、ATRは係数1/14の指数平均、250日中央値、時間帯は欧米重複がNY8〜12時。前回値幅の round3.py は未入手。残る違いは docs/spec_env_tags.md の「元コードとの突き合わせ」
+  - T5で使う engine.py の決まり（EMAは最初の足から、ボリンジャーは標本標準偏差、コストは往復 USDJPY 1.6・EURJPY 2.0pips）も同じ節に書いた
 - T4（約定シミュレータとコストモデル）完了。次は T5（6ルール＋比較用S12の実装と、既存PFの再現）
   - `fxsys.backtest.simulator.simulate(bars, signals, pip_size, cost)` が取引一覧を返す。シグナル表は `make_signals(index)` に entry（±1）・sl_dist・tp_dist・exit_long・exit_short を入れる。コストは `CostModel.from_config(cfg["cost"], "judge" または "ref")`
   - 約定とコストの決まりは docs/spec_backtest.md。スリッページとスワップは config で 0（未設定）のまま。値を入れるときはユーザーに確認する

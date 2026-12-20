@@ -4,7 +4,6 @@ import pandas as pd
 import pytest
 
 from fxsys.config import ROOT, load_config
-from fxsys.data.bars import resample_server
 from fxsys.features import env_tags as et
 
 CFG = load_config()
@@ -15,11 +14,12 @@ def assert_values(series, expected):
 
 
 def test_config_matches_original_analysis():
-    """元の環境分析の定義（2026-12-20 ユーザー確認、docs/spec_env_tags.md）と同じ値であること。"""
+    """元の環境分析のコード（env_analysis.py、engine.py。docs/spec_env_tags.md）と同じ値であること。"""
     f = CFG["features"]
     assert f["daily_cut_hour_utc"] == 22
-    assert f["ma_align"] == {"tf": "H4", "periods": [20, 50, 100, 200]}
-    assert f["vol"] == {"atr_period": 14, "atr_method": "wilder", "median_window": 250, "median_min_periods": 120}
+    assert f["ma_align"] == {"hours": 4, "cut_hour_utc": 0, "periods": [20, 50, 100, 200], "warmup": False}
+    assert f["vol"] == {"atr_period": 14, "atr_method": "ewm", "median_window": 250, "median_min_periods": 120}
+    assert f["atr"] == {"period": 14, "method": "ewm"}
     assert f["swing"] == {"lookback_days": 20, "swing_days": 5, "skip_days": 5}
     assert list(f["sessions"]) == ["overlap", "europe", "ny", "tokyo"]
     assert f["sessions"]["overlap"] == {"tz": "America/New_York", "start": 8, "end": 12, "also": "europe"}
@@ -50,6 +50,10 @@ def test_ma_alignment_mixed_is_zero():
     assert 6.0 > e2 and e2 < e4
     assert out.iloc[-1] == 0.0
     assert out.iloc[:3].isna().all()
+    # warmup=False は最初の足から値を出す（元の環境分析と同じ）。出そろった後の値は同じ
+    raw = et.ma_alignment(close, [1, 2, 4], warmup=False)
+    assert raw.notna().all() and raw.iloc[0] == 0.0
+    assert list(raw.iloc[3:]) == list(out.iloc[3:])
 
 
 def test_vol_ratio():
@@ -73,17 +77,30 @@ def test_swing_levels():
     assert_values(out["low_n"], [np.nan, np.nan, 9.0, 10.0, 8.0, 8.0, 8.0])
 
 
-def test_daily_bars_utc_cut_at_22():
+def test_bars_utc_daily_cut_at_22():
     times = pd.to_datetime(["2025-01-06 20:00", "2025-01-06 21:00", "2025-01-06 22:00", "2025-01-07 21:00", "2025-01-07 22:00"], utc=True)
     h1 = pd.DataFrame(
         {"time": times, "open": [1.0, 2.0, 3.0, 4.0, 5.0], "high": [1.5, 2.5, 3.5, 9.0, 5.5], "low": [0.5, 1.5, 0.1, 3.5, 4.5], "close": [1.2, 2.2, 3.2, 4.2, 5.2]}
     )
-    d = et.daily_bars_utc(h1, 22)
+    d = et.bars_utc(h1, 24, 22)
     assert list(d["time"]) == list(pd.to_datetime(["2025-01-05 22:00", "2025-01-06 22:00", "2025-01-07 22:00"], utc=True))
     assert list(d["open"]) == [1.0, 3.0, 5.0]
     assert list(d["high"]) == [2.5, 9.0, 5.5]
     assert list(d["low"]) == [0.5, 0.1, 4.5]
     assert list(d["close"]) == [2.2, 4.2, 5.2]
+
+
+def test_bars_utc_h4_cut_at_utc_0_4_8():
+    # 元の環境分析の h.resample("4h") と同じ。サーバー時間ではなくUTCで区切る
+    times = pd.to_datetime(["2025-01-06 03:00", "2025-01-06 04:00", "2025-01-06 07:00", "2025-01-06 12:00"], utc=True)
+    h1 = pd.DataFrame({"time": times, "open": [1.0, 2.0, 3.0, 4.0], "high": [1.5, 2.5, 3.5, 4.5], "low": [0.5, 1.5, 2.5, 3.5], "close": [1.2, 2.2, 3.2, 4.2]})
+    b = et.bars_utc(h1, 4)
+    # 8〜12時はH1が無いので足を作らない
+    assert list(b["time"]) == list(pd.to_datetime(["2025-01-06 00:00", "2025-01-06 04:00", "2025-01-06 12:00"], utc=True))
+    assert list(b["open"]) == [1.0, 2.0, 4.0]
+    assert list(b["high"]) == [1.5, 3.5, 4.5]
+    assert list(b["low"]) == [0.5, 1.5, 3.5]
+    assert list(b["close"]) == [1.2, 3.2, 4.2]
 
 
 @pytest.mark.parametrize(
@@ -164,8 +181,8 @@ SMALL_CFG = {
     "filters": {"low_vol_ratio": 0.85, "early_move_ratio": 0.5},
     "features": {
         "daily_cut_hour_utc": 22,   # 作り物のH1はサーバー時間=UTC+2なので、サーバー時間の0時区切りと同じ
-        "ma_align": {"periods": [2, 3, 5]},
-        "vol": {"atr_period": 3, "atr_method": "wilder", "median_window": 10, "median_min_periods": 5},
+        "ma_align": {"hours": 4, "cut_hour_utc": 0, "periods": [2, 3, 5], "warmup": False},
+        "vol": {"atr_period": 3, "atr_method": "ewm", "median_window": 10, "median_min_periods": 5},
         "swing": {"lookback_days": 5, "swing_days": 2, "skip_days": 2},
         "sessions": CFG["features"]["sessions"],
     },
@@ -173,13 +190,22 @@ SMALL_CFG = {
 
 
 def _build(h1: pd.DataFrame) -> pd.DataFrame:
-    return et.build_env_tags(h1, resample_server(h1, 4), SMALL_CFG)
+    return et.build_env_tags(h1, SMALL_CFG)
 
 
 def test_build_env_tags_by_hand():
     h1 = _synthetic_h1()
-    d1 = et.daily_bars_utc(h1, 22)
+    d1 = et.bars_utc(h1, 24, 22)
     tags = _build(h1)
+    # 4時間足はUTC 0・4・8…時区切り。UTC 8〜12時の足の値は、11時のH1（12時に確定）から使える
+    h4 = et.bars_utc(h1, 4)
+    align = et.ma_alignment(h4["close"], [2, 3, 5], warmup=False)
+    i = 10
+    assert h4["time"].iloc[i].hour % 4 == 0
+    at_close = tags[tags["time"] == h4["time"].iloc[i] + pd.Timedelta(hours=3)].iloc[0]
+    before = tags[tags["time"] == h4["time"].iloc[i] + pd.Timedelta(hours=2)].iloc[0]
+    assert at_close["ma_align_h4"] == align.iloc[i]
+    assert before["ma_align_h4"] == align.iloc[i - 1]
     assert len(tags) == len(h1)
     # k+1日目の最初のH1は、k日目までの日足だけを使う
     sw = et.swing_levels(d1["high"], d1["low"], d1["close"], 5, 2, 2)
@@ -213,6 +239,7 @@ def test_build_env_tags_by_hand():
     assert len(zero) > 0 and zero["progress_long"].isna().all() and zero["early_long"].isna().all()
     # 値が出る前は NA のまま
     assert pd.isna(tags["vol_low"].iloc[0]) and pd.isna(tags["early_long"].iloc[0])
+    assert pd.isna(tags["ma_align_h4"].iloc[0])   # 最初の4時間足が閉じるまでは分からない
     assert tags["vol_low"].dropna().isin([True, False]).all()
     assert set(tags["ma_align_h4"].dropna().unique()) <= {-1.0, 0.0, 1.0}
 
@@ -243,5 +270,5 @@ def test_real_data_tags():
     assert set(late["session_next"].unique()) == {"tokyo", "europe", "overlap", "ny", "other"}
     # 実データでも、途中で切って作り直した値と一致する（先読みなし）
     cut = 20000
-    part = et.build_env_tags(h1.iloc[:cut], resample_server(h1.iloc[:cut], 4), CFG)
+    part = et.build_env_tags(h1.iloc[:cut], CFG)
     pd.testing.assert_frame_equal(part, tags.iloc[:cut], check_exact=False, rtol=1e-9)

@@ -1,7 +1,8 @@
 """環境タグの計算（T3）。定義は docs/spec_env_tags.md。
 
 タグは「H1の足 t が確定した時点で分かっていること」だけで作る。
-上位足（H4・D1）の値は、その足が閉じてからH1に渡す（join_higher）。
+4時間足と日足は、元の環境分析と同じくH1をUTC区切りでまとめて作り（bars_utc）、
+その足が閉じてからH1に渡す（join_higher）。
 ここではタグを付けるだけで、売買の可否は決めない（フィルターはT6）。
 """
 from __future__ import annotations
@@ -11,24 +12,28 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from fxsys.features.indicators import atr, ema
+from fxsys.features.indicators import atr
 
 SESSION_OTHER = "other"
 
 
-def ma_alignment(close: pd.Series, periods: list[int]) -> pd.Series:
+def ma_alignment(close: pd.Series, periods: list[int], warmup: bool = True) -> pd.Series:
     """移動平均（EMA）の並び。短い順に上から並べば +1、下から並べば −1、それ以外は 0。
 
-    いちばん長いEMAが出るまでは NaN。
+    warmup=True なら、いちばん長いEMAの本数がたまるまで NaN。
+    False なら最初の足から値を出す（元の環境分析と同じ。データの先頭付近は当てにならない）。
     """
-    emas = [ema(close, n) for n in sorted(periods)]
+    longest = max(periods)
+    emas = [close.ewm(span=n, adjust=False).mean() for n in sorted(periods)]
     up = pd.Series(True, index=close.index)
     down = pd.Series(True, index=close.index)
     for shorter, longer in zip(emas[:-1], emas[1:]):
         up &= shorter > longer
         down &= shorter < longer
     out = pd.Series(np.where(up, 1.0, np.where(down, -1.0, 0.0)), index=close.index)
-    return out.where(emas[-1].notna())
+    if warmup:
+        out.iloc[: longest - 1] = np.nan
+    return out
 
 
 def vol_ratio(
@@ -45,13 +50,16 @@ def vol_ratio(
     return a / a.rolling(median_window, min_periods=median_min_periods).median()
 
 
-def daily_bars_utc(h1: pd.DataFrame, cut_hour: int) -> pd.DataFrame:
-    """環境タグ用の日足。H1をUTCの cut_hour 時で区切ってまとめる（元の環境分析と同じ簡易版）。
+def bars_utc(h1: pd.DataFrame, hours: int, cut_hour: int = 0) -> pd.DataFrame:
+    """環境タグ用の上位足。H1をUTCの時刻で hours 時間ごとに区切ってまとめる（元の環境分析と同じ）。
 
-    time は区切りの始まり（UTC）。夏時間には合わせない。最後の足が途中でもそのまま返す
-    （join_higher が、閉じた足だけを下位足に渡す）。
+    cut_hour は区切りの基準（24時間足なら 22 でUTC22時区切り、4時間足なら 0 でUTC 0・4・8…時）。
+    time は区切りの始まり（UTC）。夏時間には合わせない。H1が1本も無い区切りは足を作らない。
+    最後の足が途中でもそのまま返す（join_higher が、閉じた足だけを下位足に渡す）。
+    T2の H4・D1（サーバー時間区切り、MT5と同じ足）とは別物。
     """
-    start = (h1["time"] - pd.Timedelta(hours=cut_hour)).dt.floor("D") + pd.Timedelta(hours=cut_hour)
+    cut = pd.Timedelta(hours=cut_hour)
+    start = (h1["time"] - cut).dt.floor(f"{hours}h") + cut
     return (
         h1.groupby(start.rename("time"), sort=True)
         .agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
@@ -121,7 +129,7 @@ def _flag(cond: pd.Series, known: pd.Series) -> pd.Series:
     return cond.astype("boolean").where(known)
 
 
-def build_env_tags(h1: pd.DataFrame, h4: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_env_tags(h1: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
     """H1の各足が確定した時点の環境タグ。1行がH1の1本に対応する。
 
     列:
@@ -131,17 +139,17 @@ def build_env_tags(h1: pd.DataFrame, h4: pd.DataFrame, cfg: dict[str, Any]) -> p
     - progress_long / progress_short: 今回の進み÷前回値幅（買い用・売り用）
     - early_long / early_short: 上の比が閾値未満（序盤）か
     - session_next: 次の足が始まる時刻（＝通常の約定時刻）の時間帯
-    日足はH1からUTC区切りで作る（daily_bars_utc）。分からない値は NaN / NA のまま返す。
+    4時間足と日足はH1からUTC区切りで作る（bars_utc）。分からない値は NaN / NA のまま返す。
     """
     f = cfg["features"]
     filt = cfg["filters"]
-    hours = cfg["data"]["timeframes"]
+    h1_hours = cfg["data"]["timeframes"]["H1"]
 
-    ma = pd.DataFrame(
-        {"server_time": h4["server_time"], "ma_align_h4": ma_alignment(h4["close"], f["ma_align"]["periods"])}
-    )
+    m = f["ma_align"]
+    h4 = bars_utc(h1, m["hours"], m["cut_hour_utc"])
+    ma = pd.DataFrame({"time": h4["time"], "ma_align_h4": ma_alignment(h4["close"], m["periods"], m["warmup"])})
     v, s = f["vol"], f["swing"]
-    d1 = daily_bars_utc(h1, f["daily_cut_hour_utc"])
+    d1 = bars_utc(h1, 24, f["daily_cut_hour_utc"])
     daily = swing_levels(d1["high"], d1["low"], d1["close"], s["lookback_days"], s["swing_days"], s["skip_days"])
     daily["vol_ratio"] = vol_ratio(
         d1["high"], d1["low"], d1["close"], v["atr_period"], v["median_window"], v["median_min_periods"], v["atr_method"]
@@ -149,8 +157,8 @@ def build_env_tags(h1: pd.DataFrame, h4: pd.DataFrame, cfg: dict[str, Any]) -> p
     daily["time"] = d1["time"]
 
     out = h1[["time", "server_time"]].copy()
-    out["ma_align_h4"] = join_higher(h1, ma, hours["H1"], hours["H4"])["ma_align_h4"]
-    dj = join_higher(h1[["time"]], daily, hours["H1"], 24, on="time")
+    out["ma_align_h4"] = join_higher(h1[["time"]], ma, h1_hours, m["hours"], on="time")["ma_align_h4"]
+    dj = join_higher(h1[["time"]], daily, h1_hours, 24, on="time")
     out["vol_ratio"] = dj["vol_ratio"]
     out["vol_low"] = _flag(dj["vol_ratio"] < filt["low_vol_ratio"], dj["vol_ratio"].notna())
     out["prev_up"] = dj["prev_up"]
@@ -162,7 +170,7 @@ def build_env_tags(h1: pd.DataFrame, h4: pd.DataFrame, cfg: dict[str, Any]) -> p
     for side in ("long", "short"):
         ratio = out[f"progress_{side}"]
         out[f"early_{side}"] = _flag(ratio < filt["early_move_ratio"], ratio.notna())
-    out["session_next"] = session_tag(h1["time"] + pd.Timedelta(hours=hours["H1"]), f["sessions"])
+    out["session_next"] = session_tag(h1["time"] + pd.Timedelta(hours=h1_hours), f["sessions"])
     return out
 
 
@@ -172,4 +180,4 @@ def load_env_tags(symbol: str, cfg: dict[str, Any] | None = None) -> pd.DataFram
     from fxsys.data.ingest import load_bars
 
     cfg = cfg or load_config()
-    return build_env_tags(load_bars(symbol, "H1"), load_bars(symbol, "H4"), cfg)
+    return build_env_tags(load_bars(symbol, "H1"), cfg)
