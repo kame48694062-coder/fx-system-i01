@@ -1,0 +1,209 @@
+"""T3: 環境タグが手計算と一致し、先の足を見ていないことを確認する。"""
+import numpy as np
+import pandas as pd
+import pytest
+
+from fxsys.config import ROOT, load_config
+from fxsys.data.bars import resample_server
+from fxsys.features import env_tags as et
+
+CFG = load_config()
+
+
+def assert_values(series, expected):
+    np.testing.assert_allclose(series.to_numpy(dtype=float), np.array(expected, dtype=float), rtol=1e-12, equal_nan=True)
+
+
+def test_config_matches_spec():
+    f = CFG["features"]
+    assert f["ma_align"]["tf"] == "H4"
+    assert f["vol"]["tf"] == "D1" and f["vol"]["median_window"] == 252
+    assert f["swing"] == {"tf": "D1", "lookback_days": 20, "swing_days": 5}
+    assert CFG["filters"]["low_vol_ratio"] == 0.85
+    assert CFG["filters"]["early_move_ratio"] == 0.5
+
+
+def test_ma_alignment():
+    # EMA1=終値そのもの、EMA2（係数2/3）: 1, 5/3, 26/9, 26/27, 8/81
+    close = pd.Series([1.0, 2.0, 3.0, 0.0, 0.0 - 1 / 3, 8 / 81])
+    out = et.ma_alignment(close, [2, 1])
+    # 2本目から判定。上 → 上 → 下 → 下。最後は終値=EMA2 ではないので確認: EMA2=8/81−… を下で計算
+    e2 = close.ewm(span=2, adjust=False).mean()
+    expected = [np.nan] + [1.0 if c > e else -1.0 if c < e else 0.0 for c, e in zip(close[1:], e2[1:])]
+    assert_values(out, expected)
+    assert list(out[1:4]) == [1.0, 1.0, -1.0]
+
+
+def test_ma_alignment_mixed_is_zero():
+    # 短期 > 中期 だが 中期 < 長期 のとき 0
+    close = pd.Series([10.0, 10.0, 10.0, 10.0, 4.0, 4.0, 6.0])
+    out = et.ma_alignment(close, [1, 2, 4])
+    e2 = close.ewm(span=2, adjust=False).mean().iloc[-1]
+    e4 = close.ewm(span=4, adjust=False).mean().iloc[-1]
+    assert 6.0 > e2 and e2 < e4
+    assert out.iloc[-1] == 0.0
+    assert out.iloc[:3].isna().all()
+
+
+def test_vol_ratio():
+    high = pd.Series([2.0, 3.0, 5.0, 4.0])
+    low = pd.Series([1.0, 1.0, 2.0, 3.0])
+    close = pd.Series([1.5, 2.0, 4.0, 3.5])
+    # TR = 1, 2, 3, 1。ATR(1) = TR。直近3本の中央値（2本以上で出す）: -, 1.5, 2, 2
+    out = et.vol_ratio(high, low, close, atr_period=1, median_window=3, median_min_periods=2)
+    assert_values(out, [np.nan, 2 / 1.5, 3 / 2, 1 / 2])
+
+
+def test_swing_levels():
+    close = pd.Series([10.0, 11.0, 13.0, 12.0, 9.0, 10.0])
+    high, low = close + 1, close - 1
+    out = et.swing_levels(high, low, close, lookback=3, swing=2)
+    # 2本間の値幅: -, -, +3, +1, -4, -2。上昇幅 [.,.,3,1,0,0]、下落幅 [.,.,0,0,4,2] の直近3本の最大
+    assert_values(out["prev_up"], [np.nan, np.nan, np.nan, np.nan, 3.0, 1.0])
+    assert_values(out["prev_down"], [np.nan, np.nan, np.nan, np.nan, 4.0, 4.0])
+    assert_values(out["high_n"], [np.nan, np.nan, 14.0, 14.0, 14.0, 13.0])
+    assert_values(out["low_n"], [np.nan, np.nan, 9.0, 10.0, 8.0, 8.0])
+
+
+@pytest.mark.parametrize(
+    "utc, expected",
+    [
+        ("2025-01-15 00:00", "tokyo"),     # 冬 JST 9時
+        ("2025-01-15 05:59", "tokyo"),
+        ("2025-01-15 06:00", "other"),     # JST 15時
+        ("2025-01-15 07:00", "europe"),    # ロンドン7時 = JST 16時
+        ("2025-01-15 12:59", "europe"),
+        ("2025-01-15 13:00", "overlap"),   # NY 8時 = JST 22時
+        ("2025-01-15 15:59", "overlap"),
+        ("2025-01-15 16:00", "ny"),        # ロンドン16時 = JST 翌1時
+        ("2025-01-15 20:59", "ny"),
+        ("2025-01-15 21:00", "other"),     # NY 16時 = JST 翌6時
+        ("2025-07-15 06:00", "europe"),    # 夏 ロンドン7時 = JST 15時
+        ("2025-07-15 12:00", "overlap"),   # 夏 NY 8時 = JST 21時
+        ("2025-07-15 15:00", "ny"),        # 夏 ロンドン16時 = JST 翌0時
+        ("2025-07-15 20:00", "other"),
+        ("2025-03-12 12:00", "overlap"),   # 米国だけ夏時間の週: NY 8時 = UTC 12時
+    ],
+)
+def test_session_tag(utc, expected):
+    times = pd.DatetimeIndex([pd.Timestamp(utc, tz="UTC")])
+    assert et.session_tag(times, CFG["features"]["sessions"]).iloc[0] == expected
+
+
+def test_join_higher_waits_for_close():
+    h1 = pd.DataFrame({"server_time": pd.date_range("2025-01-06 00:00", periods=9, freq="h")})
+    h4 = pd.DataFrame({"server_time": pd.to_datetime(["2025-01-06 00:00", "2025-01-06 04:00"]), "x": [1.0, 2.0]})
+    out = et.join_higher(h1, h4, 1, 4)
+    # 0〜4時のH4は、3時のH1（4時に確定）で初めて使える。4〜8時のH4は7時のH1から
+    assert_values(out["x"], [np.nan, np.nan, np.nan, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0])
+
+
+def test_join_higher_rejects_unsorted():
+    h1 = pd.DataFrame({"server_time": pd.to_datetime(["2025-01-06 01:00", "2025-01-06 00:00"])})
+    h4 = pd.DataFrame({"server_time": pd.to_datetime(["2025-01-06 00:00"]), "x": [1.0]})
+    with pytest.raises(ValueError):
+        et.join_higher(h1, h4, 1, 4)
+
+
+def _synthetic_h1(n_days: int = 40) -> pd.DataFrame:
+    """月〜金の24時間、サーバー時間=UTC+2 の作り物のH1。"""
+    server = pd.date_range("2025-01-06 00:00", periods=n_days * 24, freq="h")
+    server = server[server.dayofweek < 5]
+    rng = np.random.default_rng(1)
+    close = 150 + rng.normal(0, 0.1, len(server)).cumsum()
+    spread = rng.uniform(0.02, 0.2, len(server))
+    return pd.DataFrame(
+        {
+            "time": (server - pd.Timedelta(hours=2)).tz_localize("UTC"),
+            "server_time": server,
+            "open": np.r_[close[0], close[:-1]],
+            "high": np.maximum(close, np.r_[close[0], close[:-1]]) + spread,
+            "low": np.minimum(close, np.r_[close[0], close[:-1]]) - spread,
+            "close": close,
+            "tick_volume": 1,
+            "spread": 1.0,
+            "n_h1": 1,
+        }
+    )
+
+
+SMALL_CFG = {
+    "data": {"timeframes": {"H1": 1, "H4": 4, "D1": 24}},
+    "filters": {"low_vol_ratio": 0.85, "early_move_ratio": 0.5},
+    "features": {
+        "ma_align": {"periods": [2, 3, 5]},
+        "vol": {"atr_period": 3, "atr_method": "wilder", "median_window": 10, "median_min_periods": 5},
+        "swing": {"lookback_days": 5, "swing_days": 2},
+        "sessions": CFG["features"]["sessions"],
+    },
+}
+
+
+def _build(h1: pd.DataFrame) -> pd.DataFrame:
+    return et.build_env_tags(h1, resample_server(h1, 4), resample_server(h1, 24), SMALL_CFG)
+
+
+def test_build_env_tags_by_hand():
+    h1 = _synthetic_h1()
+    d1 = resample_server(h1, 24)
+    tags = _build(h1)
+    assert len(tags) == len(h1)
+    # k+1日目の最初のH1（確定はその日の1時）は、k日目までの日足だけを使う
+    sw = et.swing_levels(d1["high"], d1["low"], d1["close"], 5, 2)
+    k = next(i for i in range(7, len(d1)) if sw["prev_up"].iloc[i - 1] > 0 and sw["prev_down"].iloc[i - 1] > 0)
+    day = d1["server_time"].iloc[k]
+    row = tags[tags["server_time"] == day].iloc[0]
+    past = d1.iloc[:k]
+    move = past["close"].diff(2)
+    prev_up = move.clip(lower=0).iloc[-5:].max()
+    prev_down = (-move).clip(lower=0).iloc[-5:].max()
+    low5, high5 = past["low"].iloc[-5:].min(), past["high"].iloc[-5:].max()
+    close_now = h1.loc[h1["server_time"] == day, "close"].iloc[0]
+    assert row["prev_up"] == pytest.approx(prev_up)
+    assert row["prev_down"] == pytest.approx(prev_down)
+    assert row["progress_long"] == pytest.approx(max(close_now - low5, 0) / prev_up)
+    assert row["progress_short"] == pytest.approx(max(high5 - close_now, 0) / prev_down)
+    assert row["early_long"] == (row["progress_long"] < 0.5)
+    assert row["early_short"] == (row["progress_short"] < 0.5)
+    # 前日の最後のH1（確定は当日0時＝前日の日足が閉じた時刻）から同じ日足の値になる
+    prev_row = tags[tags["server_time"] == day - pd.Timedelta(hours=1)].iloc[0]
+    assert prev_row["prev_up"] == pytest.approx(prev_up)
+    two_back = tags[tags["server_time"] == day - pd.Timedelta(hours=2)].iloc[0]
+    assert two_back["prev_up"] == pytest.approx(d1["close"].iloc[: k - 1].diff(2).clip(lower=0).iloc[-5:].max())
+    # 前回値幅が0のときは比を出さない（序盤かどうかも不明のまま）
+    zero = tags[tags["prev_up"] == 0]
+    assert len(zero) > 0 and zero["progress_long"].isna().all() and zero["early_long"].isna().all()
+    # 値が出る前は NA のまま
+    assert pd.isna(tags["vol_low"].iloc[0]) and pd.isna(tags["early_long"].iloc[0])
+    assert tags["vol_low"].dropna().isin([True, False]).all()
+    assert set(tags["ma_align_h4"].dropna().unique()) <= {-1.0, 0.0, 1.0}
+
+
+def test_build_env_tags_no_lookahead():
+    """H1を途中で切って上位足から作り直しても、それまでのタグは変わらない。"""
+    h1 = _synthetic_h1()
+    full = _build(h1)
+    for cut in (301, 500, 777):
+        part = _build(h1.iloc[:cut])
+        pd.testing.assert_frame_equal(part, full.iloc[:cut], check_exact=False, rtol=1e-12)
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "processed" / "USDJPY_H1.parquet").is_file(), reason="整備済みデータがない")
+def test_real_data_tags():
+    from fxsys.data.ingest import load_bars
+
+    h1 = load_bars("USDJPY", "H1")
+    tags = et.load_env_tags("USDJPY", CFG)
+    assert len(tags) == len(h1)
+    assert (tags["time"] == h1["time"]).all()
+    # 1年中央値は半年分（126本）たまってから。2019年後半には出ている
+    known = tags.loc[tags["vol_ratio"].notna(), "time"]
+    assert pd.Timestamp("2019-06-01", tz="UTC") < known.iloc[0] < pd.Timestamp("2019-09-01", tz="UTC")
+    late = tags[tags["time"] >= pd.Timestamp("2020-01-01", tz="UTC")]
+    assert late[["ma_align_h4", "vol_ratio", "prev_up", "prev_down"]].notna().all().all()
+    assert 0.1 < late["vol_low"].mean() < 0.5
+    assert set(late["session_next"].unique()) == {"tokyo", "europe", "overlap", "ny", "other"}
+    # 実データでも、途中で切って作り直した値と一致する（先読みなし）
+    cut = 20000
+    part = et.build_env_tags(h1.iloc[:cut], resample_server(h1.iloc[:cut], 4), resample_server(h1.iloc[:cut], 24), CFG)
+    pd.testing.assert_frame_equal(part, tags.iloc[:cut], check_exact=False, rtol=1e-9)
