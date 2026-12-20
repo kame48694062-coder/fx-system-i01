@@ -50,15 +50,17 @@ filters:
   early_move_ratio: 0.5
   news_block_minutes: [-30, 60]
 
-features:   # 指標と環境タグ（T3）。定義と暫定の値は docs/spec_env_tags.md
+features:   # 指標と環境タグ（T3）。元の環境分析と同じ定義（2026-12-20 ユーザー確認）。docs/spec_env_tags.md
   atr: {period: 14, method: wilder}
-  ma_align: {tf: H4, periods: [20, 50, 200]}   # 暫定。EMAが短い順に並べば整列
-  vol: {tf: D1, atr_period: 14, atr_method: wilder, median_window: 252, median_min_periods: 126}   # 直近1年=252本
-  swing: {tf: D1, lookback_days: 20, swing_days: 5}   # 前回値幅=直近20日で最大の5日間の値幅
-  sessions:   # 暫定。現地時間の [start, end) 時
-    tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
+  daily_cut_hour_utc: 22   # 環境タグ用の日足はUTC22時区切り（夏時間に合わせない）
+  ma_align: {tf: H4, periods: [20, 50, 100, 200]}   # EMAが短い順に並べば整列
+  vol: {atr_period: 14, atr_method: wilder, median_window: 250, median_min_periods: 120}
+  swing: {lookback_days: 20, swing_days: 5, skip_days: 5}   # 前回値幅=直近5日を除く20日間で最大の5日間の値幅
+  sessions:   # 現地時間の [start, end) 時。上から順に判定する
+    overlap: {tz: America/New_York, start: 8, end: 12, also: europe}   # 欧米重複: NY8〜12時 かつ 欧州時間
     europe: {tz: Europe/London, start: 7, end: 16}
-    ny: {tz: America/New_York, start: 8, end: 16}
+    ny: {tz: America/New_York, start: 8, end: 17}
+    tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
 
 rules:
   S07: {pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
