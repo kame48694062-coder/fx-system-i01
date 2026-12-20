@@ -11,7 +11,7 @@
   - time は足の始まり（UTC）。H4・D1はサーバー時間区切りで、n_h1 列に含まれるH1の本数が入る
 - T3（指標と環境タグ）完了。次は T4（約定シミュレータとコストモデル）
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
-  - ユーザーに確認中: MA整列の期間（仮にEMA20・50・200）、時間帯の境界、ATRの平滑などはノウハウ集に明記がなく、仮の値で固定した（docs/spec_env_tags.md の「暫定の値」）。T5・T6で既存の取引回数・PFと突き合わせる
+  - 環境タグは元の環境分析の定義に合わせ済み（2026-12-20 ユーザー回答）: EMA20・50・100・200、UTC22時区切りの日足、250日中央値、前回値幅は直近5日を除く20日間、時間帯は欧米重複がNY8〜12時。元コード（fx-strategy）は未入手で、4時間足の区切りなど未確認の点は docs/spec_env_tags.md の「元の分析との細かな違い」。T5・T6で既存の取引回数・PFと突き合わせる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
