@@ -13,10 +13,15 @@
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
   - 環境タグは元の環境分析のコードと突き合わせ済み（2026-12-21。env_analysis.py と engine.py の全文は https://claude.ai/artifact/5UuDoYewiWW6TkAb8jb3gX ）: 4時間足はUTC 0・4・8…時区切り、日足はUTC22時区切り（どちらもH1から作る。T2の H4・D1 とは別）、EMA20・50・100・200、ATRは係数1/14の指数平均、250日中央値、時間帯は欧米重複がNY8〜12時。前回値幅の round3.py は未入手。残る違いは docs/spec_env_tags.md の「元コードとの突き合わせ」
   - T5で使う engine.py の決まり（EMAは最初の足から、ボリンジャーは標本標準偏差、コストは往復 USDJPY 1.6・EURJPY 2.0pips）も同じ節に書いた
-- T4（約定シミュレータとコストモデル）完了。次は T5（6ルール＋比較用S12の実装と、既存PFの再現）
+- T4（約定シミュレータとコストモデル）完了
   - `fxsys.backtest.simulator.simulate(bars, signals, pip_size, cost)` が取引一覧を返す。シグナル表は `make_signals(index)` に entry（±1）・sl_dist・tp_dist・exit_long・exit_short を入れる。コストは `CostModel.from_config(cfg["cost"], "judge" または "ref")`
   - 約定とコストの決まりは docs/spec_backtest.md。スリッページとスワップは config で 0（未設定）のまま。値を入れるときはユーザーに確認する
-  - T5の最初に、既存の検証PFを docs/reference_results.md へ書き出す（スプレッドシートの戦略エビデンス・MT5検証タブ）。差が10%を超えたら止めて報告
+- **T5（6ルール＋比較用S12の実装と、既存PFの再現）は途中で、ユーザーの確認待ち**（2026-12-21、PR #8。マージしていない）
+  - 7ルールを実装した（`src/fxsys/strategies/`、定義は docs/spec_rules.md）。`fxsys.strategies.runner.run_rule(rule_id, cfg, cost)` で取引一覧が出る
+  - 既存PFとの比較は docs/reproduction_T5.md（`python -m fxsys.reports.reproduce` で作り直す）。比較先は docs/reference_results.md と config/reference_i01.yaml
+  - 10%以内で再現できたのは S01（tp_k=3.0 のとき）・S08・S02。S07 の検証、S18（2組）、S12 が10%を超えてずれている
+  - 止まっている理由と確認事項: ①元の検証の戦略コード（各ルールのシグナルを作る部分）が未入手で、S18・S12・S07 の定義を確定できない ②S01 の比較先は tp_k=3.0 と見られ、仕様書の 4.0 と違う。どちらを使うか ③4時間足をUTC区切り（既存PFと同じ）にするかサーバー時間区切り（MT5と同じ）にするか
+  - 次の回は、ユーザーの回答が来ていれば PR #8 の続きをする（定義を直し、tests/test_reproduce.py の NOT_REPRODUCED から外す）。回答が無ければ PR には手を加えず、状況だけ報告する。T6以降はT5の取引一覧に依存するので先に進めない
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
