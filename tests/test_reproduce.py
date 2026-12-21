@@ -16,8 +16,9 @@ from fxsys.reports.reproduce import (
 CFG = load_config()
 REF = load_config("reference_i01")
 # 既存の値と10%を超えてずれる組。原因は元データの時刻の修正（2026-12-15）で、元のコードを今のデータで
-# 動かしても同じだけずれる（docs/reproduction_T5.md）。比較先をどうするかはユーザーの確認待ち
-NOT_REPRODUCED = {"S07"}
+# 動かしても同じだけずれる。2026-12-21 にユーザーが認めた（docs/decisions.md）。これらの組の比較先は
+# 「元のコードを今のデータで動かした値」で、tests/test_rules.py の test_trades_match_original_code が確認する
+ACCEPTED_DATA_SHIFT = {"S07"}
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +56,7 @@ def test_summarize_and_split_by_entry_time():
     assert summarize(trades) == {"n": 3, "wins": 1, "gp": 10.0, "gl": 4.0, "pf": 2.5}
 
 
-@pytest.mark.parametrize("rule_id", sorted(set(CFG["rules"]) - NOT_REPRODUCED))
+@pytest.mark.parametrize("rule_id", sorted(set(CFG["rules"]) - ACCEPTED_DATA_SHIFT))
 def test_rule_reproduces_reference_pf(table, rule_id):
     """学習・検証のPFが既存の値と10%以内。"""
     rows = table[table["rule"] == rule_id]
@@ -63,11 +64,13 @@ def test_rule_reproduces_reference_pf(table, rule_id):
     assert rows["ok"].all(), rows.to_string()
 
 
-@pytest.mark.parametrize("rule_id", sorted(NOT_REPRODUCED))
-@pytest.mark.xfail(reason="元データの時刻修正によるずれ。元のコードでも同じ（docs/reproduction_T5.md）", strict=True)
-def test_rule_not_yet_reproduced(table, rule_id):
-    rows = table[table["rule"] == rule_id]
-    assert rows["ok"].all(), rows.to_string()
+def test_accepted_data_shift_is_only_s07_test_period(table):
+    """10%を超えるのは、認められた S07 の検証期間だけ。合計は10%以内。"""
+    off = table[~table["ok"]]
+    assert set(off["rule"]) == ACCEPTED_DATA_SHIFT
+    assert off["period"].tolist() == ["test"]
+    assert off["pf_diff"].abs().max() < 0.15
+    assert table[table["rule"] == "total_7"]["ok"].all()
 
 
 def test_report_table_is_current(table):

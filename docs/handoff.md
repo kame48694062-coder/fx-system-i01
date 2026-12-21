@@ -16,12 +16,11 @@
 - T4（約定シミュレータとコストモデル）完了
   - `fxsys.backtest.simulator.simulate(bars, signals, pip_size, cost)` が取引一覧を返す。シグナル表は `make_signals(index)` に entry（±1）・sl_dist・tp_dist・exit_long・exit_short を入れる。コストは `CostModel.from_config(cfg["cost"], "judge" または "ref")`
   - 約定とコストの決まりは docs/spec_backtest.md。スリッページとスワップは config で 0（未設定）のまま。値を入れるときはユーザーに確認する
-- **T5（6ルール＋比較用S12の実装と、既存PFの再現）は実装済みで、ユーザーの確認待ち**（2026-12-21、PR #8。マージしていない）
+- T5（6ルール＋比較用S12の実装と、既存PFの再現）完了（2026-12-21、PR #8）。次は T6（環境フィルターと指標カレンダー停止）
   - 7ルールは元の検証コードの定義どおり（`src/fxsys/strategies/`、定義は docs/spec_rules.md）。元のコードは 2026-12-21 にユーザーが共有し、7組に使う部分を tests/original_engine.py に写してある。同じデータで動かすと、取引の回数・時刻・方向が元のコードと完全に一致する
   - `fxsys.strategies.runner.run_rule(rule_id, cfg, cost)` で取引一覧が出る。既存PFとの比較は docs/reproduction_T5.md（`python -m fxsys.reports.reproduce` で作り直す）。比較先は docs/reference_results.md と config/reference_i01.yaml
-  - 既存PFと10%以内: 6組と7組の合計。S07 の検証だけ −11%（1.19→1.06）。原因は元データの時刻修正（2026-12-15、fx-strategy-data e6c4d5a）で、元のコードを今のデータで動かしても同じ値
-  - 確認待ち: ①S01 の tp_k を 3.0 にするか（既存PFは 3.0 の結果。設定は仕様書どおり 4.0 のまま、再現だけ `reproduce.param_overrides` で 3.0）②S07 の −11% の扱い（元のコードを今のデータで動かした値を比較先にしてよいか）
-  - 次の回は、ユーザーの回答が来ていれば PR #8 を仕上げる（回答に合わせて config・仕様書・tests/test_reproduce.py の NOT_REPRODUCED を直し、T5を完了にしてマージ）。回答が無ければ PR には手を加えず、状況だけ報告する。T6以降はT5の取引一覧に依存するので先に進めない
+  - 既存PFと10%以内: 6組と7組の合計（検証 1.23→1.19）。S07 の検証だけ −11%（1.19→1.06）で、原因は元データの時刻修正（2026-12-15、fx-strategy-data e6c4d5a）。ユーザーが認めた（docs/decisions.md）。既存のフィルターありの値（1.50・1.96）も修正前のデータの値なので、T6でも同じ程度のずれが出うる。ずれたら、元のコードを今のデータで動かした値と比べて原因を分ける
+  - **S01 の tp_k はユーザーの回答待ち**（既存PFは 3.0 の結果。設定は仕様書どおり 4.0 のまま、再現だけ `reproduce.param_overrides` で 3.0）。回答が 3.0 なら、config の rules.S01.tp_k と docs/spec_I-01.md 3章を 3.0 に直し、param_overrides を消す。T6の合計PFの比較は tp_k=3.0 で行う
   - T6で使う元のコード（round3.py の前回値幅・序盤、round3_wf.py の堅牢4＋序盤除外、env_analysis.py のタグ付け）の全文は、ユーザーが共有したファイルにある（プロジェクトの共有ファイル uploads/hearth/5d5211bb-ef42-4055-9fb5-8af4e25b5b1c）。T6の最初に docs/spec_env_tags.md の「残っている違い」と突き合わせる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
