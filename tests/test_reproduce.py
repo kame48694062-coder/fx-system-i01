@@ -41,7 +41,8 @@ def test_reproduce_settings_do_not_touch_judgement_cost():
     assert CFG["reproduce"]["cost_pips"] == {"USDJPY": 1.5, "EURJPY": 2.1}
     assert CFG["cost"]["spread_pips_judge"] == 3.0
     used = with_overrides(CFG)
-    assert used["rules"]["S01"]["tp_k"] == 3.0 and CFG["rules"]["S01"]["tp_k"] == 4.0  # 元の設定は変えない
+    assert used["rules"] == CFG["rules"]  # 今は上書きなし
+    assert CFG["rules"]["S01"]["tp_k"] == 3.0  # 2026-12-21 ユーザー決定（docs/decisions.md）
 
 
 def test_summarize_and_split_by_entry_time():

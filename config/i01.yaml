@@ -92,7 +92,7 @@ strategy_common:   # ルール共通（T5）。元の検証コード engine.py �
 
 rules:   # sessions を書かないルールは全時間帯
   S07: {logic: S07, pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
-  S01: {logic: S01, pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 4.0, sessions: [europe, ny]}
+  S01: {logic: S01, pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 3.0, sessions: [europe, ny]}   # tp_k は 2026-12-21 に 4.0 から 3.0 へ（docs/decisions.md）
   S18_USDJPY: {logic: S18, pair: USDJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 3.0, sessions: [europe, ny]}   # 通貨強弱は data.symbols の4ペアから
   S08: {logic: S08, pair: USDJPY, tf: H4, tenkan: 9, kijun: 26, senkou_b: 52, sl_k: 1.5}
   S02: {logic: S02, pair: USDJPY, tf: H1, adx_min: 20, adx_period: 14, macd_fast: 12, macd_slow: 26, macd_signal: 9, trend: 200, sl_k: 2.0, sessions: [europe, ny]}
@@ -101,5 +101,4 @@ rules:   # sessions を書かないルールは全時間帯
 
 reproduce:   # 既存の検証PFの再現（T5）。比較先は config/reference_i01.yaml、結果は docs/reproduction_T5.md
   cost_pips: {USDJPY: 1.5, EURJPY: 2.1}   # 元の検証のコスト（往復。H1のスプレッドの中央値）。再現の比較にだけ使う。合格判定は cost の 3pips
-  param_overrides:   # 比較先が仕様書と違うパラメータで出されていたルール（ユーザー確認待ち。docs/reproduction_T5.md）
-    S01: {tp_k: 3.0}
+  param_overrides: {}   # 比較先が設定と違うパラメータで出されているルールがあれば、ここに書く（今は無し）

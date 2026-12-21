@@ -20,7 +20,7 @@
   - 7ルールは元の検証コードの定義どおり（`src/fxsys/strategies/`、定義は docs/spec_rules.md）。元のコードは 2026-12-21 にユーザーが共有し、7組に使う部分を tests/original_engine.py に写してある。同じデータで動かすと、取引の回数・時刻・方向が元のコードと完全に一致する
   - `fxsys.strategies.runner.run_rule(rule_id, cfg, cost)` で取引一覧が出る。既存PFとの比較は docs/reproduction_T5.md（`python -m fxsys.reports.reproduce` で作り直す）。比較先は docs/reference_results.md と config/reference_i01.yaml
   - 既存PFと10%以内: 6組と7組の合計（検証 1.23→1.19）。S07 の検証だけ −11%（1.19→1.06）で、原因は元データの時刻修正（2026-12-15、fx-strategy-data e6c4d5a）。ユーザーが認めた（docs/decisions.md）。既存のフィルターありの値（1.50・1.96）も修正前のデータの値なので、T6でも同じ程度のずれが出うる。ずれたら、元のコードを今のデータで動かした値と比べて原因を分ける
-  - **S01 の tp_k はユーザーの回答待ち**（既存PFは 3.0 の結果。設定は仕様書どおり 4.0 のまま、再現だけ `reproduce.param_overrides` で 3.0）。回答が 3.0 なら、config の rules.S01.tp_k と docs/spec_I-01.md 3章を 3.0 に直し、param_overrides を消す。T6の合計PFの比較は tp_k=3.0 で行う
+  - S01 の tp_k は 3.0（2026-12-21 ユーザー決定。仕様書の 4.0 を訂正。docs/decisions.md）
   - T6で使う元のコード（round3.py の前回値幅・序盤、round3_wf.py の堅牢4＋序盤除外、env_analysis.py のタグ付け）の全文は、ユーザーが共有したファイルにある（プロジェクトの共有ファイル uploads/hearth/5d5211bb-ef42-4055-9fb5-8af4e25b5b1c）。T6の最初に docs/spec_env_tags.md の「残っている違い」と突き合わせる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
