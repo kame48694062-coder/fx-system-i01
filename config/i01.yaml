@@ -16,6 +16,10 @@ data:
     open: {weekday: 6, hour: 17}    # 日曜17時（月曜=0）
     close: {weekday: 4, hour: 17}   # 金曜17時
   holidays: ["12-24", "12-25", "12-26", "12-31", "01-01", "01-02"]   # サーバー日付。重なる欠落は休場に分類
+  calendar:   # 経済指標カレンダー（T6）
+    file: calendar.csv
+    utc_offset_hours: 2   # time 列は年間を通して UTC+2（書き出した時点のサーバー時間のずれ。夏も+2のまま）。docs/spec_filters.md
+    check: {event: 非農業部門雇用者数, currency: USD, tz: America/New_York, local_time: "08:30", min_ratio: 0.95}   # 時刻の点検: 米雇用統計がNYの8:30になること
 periods:
   train: ["2019-01-01", "2023-12-31"]
   test: ["2024-01-01", null]   # 2024年以降でパラメータを決めない
@@ -45,19 +49,28 @@ acceptance:   # 事前登録（2026-12-19 確定）
   net_sharpe_min: 0.5
   reproduce_tolerance: 0.10   # 既存MT5検証PFとの差
 
-filters:
+filters:   # 環境フィルター（T6）。docs/spec_filters.md
   base: no_session_3   # MA逆・低ボラ・序盤除外
   compare: [robust4_plus_early]
   low_vol_ratio: 0.85
   early_move_ratio: 0.5
-  news_block_minutes: [-30, 60]
+  apply: shadow   # 止め方。shadow=フィルターなしで動かしたときの取引のうち、条件に当たるものを見送る（元の検証と同じ。ライブでは見送った取引も仮想ポジションとして追う）。signal=条件に当たるシグナルを消す（見送った後、次のシグナルですぐ入れる）
+  sets:   # 条件の組。どれか1つでも当てはまれば新規エントリーしない
+    no_session_3: [ma_against, vol_low, early]
+    robust4: [ma_against, vol_low, session_ny, session_overlap]
+    robust4_plus_early: [ma_against, vol_low, session_ny, session_overlap, early]
+  session_conditions: {session_ny: ny, session_overlap: overlap}   # 条件名 → features.sessions の時間帯（約定する時刻で判定）
+  news_calendar: true   # 経済カレンダーの重要指標の前後は新規エントリーしない（全ルール共通）
+  news_block_minutes: [-30, 60]   # 発表の30分前から60分後まで
+  news_importance: [CALENDAR_IMPORTANCE_HIGH]   # 「重要指標」= MT5経済カレンダーの重要度が高
+  news_currencies: {USDJPY: [USD, JPY], EURJPY: [EUR, JPY]}   # ペアを構成する2通貨の指標
 
 features:   # 指標と環境タグ（T3）。元の環境分析のコードと同じ定義（2026-12-21 突き合わせ）。docs/spec_env_tags.md
   atr: {period: 14, method: ewm}   # 係数1/14の指数平均（元の検証コードと同じ）
   daily_cut_hour_utc: 22   # 環境タグ用の日足はUTC22時区切り（夏時間に合わせない）
   ma_align: {hours: 4, cut_hour_utc: 0, periods: [20, 50, 100, 200], warmup: false}   # UTC 0・4・8…時区切りの4時間足。EMAが短い順に並べば整列
   vol: {atr_period: 14, atr_method: ewm, median_window: 250, median_min_periods: 120}
-  swing: {lookback_days: 20, swing_days: 5, skip_days: 5}   # 前回値幅=直近5日を除く20日間で最大の5日間の値幅
+  swing: {lookback_days: 20, swing_days: 5, skip_days: 5, progress_price: daily_close}   # 前回値幅=直近5日を除く20日間で最大の5日間の値幅。今回の進みは確定した日足の終値で測る（元の round3.py と同じ。h1_close なら判定するH1の終値）
   sessions:   # 現地時間の [start, end) 時。上から順に判定する
     overlap: {tz: America/New_York, start: 8, end: 12, also: europe}   # 欧米重複: NY8〜12時 かつ 欧州時間
     europe: {tz: Europe/London, start: 7, end: 16}
@@ -76,7 +89,7 @@ strategy_common:   # ルール共通（T5）。元の検証コード engine.py �
     europe: {tz: Europe/London, start: 7, end: 16}
     ny: {tz: America/New_York, start: 8, end: 17}
     tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
-  news_approx:   # 元の検証の近似の指標停止（毎日この現地時刻の前後は新規なし）。T6で経済カレンダーの停止に置き換える
+  news_approx:   # 元の検証の近似の指標停止（毎日この現地時刻の前後は新規なし）。ルールの定義の一部として残す。経済カレンダーの停止（filters.news_calendar、T6）はこれに重ねてかける
     enabled: true
     before_h: 0.5
     after_h: 1.0
@@ -102,3 +115,4 @@ rules:   # sessions を書かないルールは全時間帯
 reproduce:   # 既存の検証PFの再現（T5）。比較先は config/reference_i01.yaml、結果は docs/reproduction_T5.md
   cost_pips: {USDJPY: 1.5, EURJPY: 2.1}   # 元の検証のコスト（往復。H1のスプレッドの中央値）。再現の比較にだけ使う。合格判定は cost の 3pips
   param_overrides: {}   # 比較先が設定と違うパラメータで出されているルールがあれば、ここに書く（今は無し）
+  news_calendar: false   # 既存PFは経済カレンダーの停止なしで出されている。再現では外す

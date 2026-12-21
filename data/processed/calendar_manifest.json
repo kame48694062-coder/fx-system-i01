@@ -1,0 +1,14 @@
+{
+  "source_repo": "kame48694062-coder/fx-strategy-data",
+  "source_file": "mt5/calendar.csv",
+  "source_commit": "922ef6cc00bb96e31f4a53afb0b15c7a9c6693ab",
+  "utc_offset_hours": 2,
+  "time_check_ratio": 0.9895,
+  "rows": 30343,
+  "first": "2019-01-01T00:30:00+00:00",
+  "last": "2026-12-15T13:30:00+00:00",
+  "by_importance": {
+    "CALENDAR_IMPORTANCE_HIGH": 6433,
+    "CALENDAR_IMPORTANCE_MODERATE": 23910
+  }
+}

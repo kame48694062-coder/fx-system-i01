@@ -31,7 +31,7 @@ docs/              仕様書、検証レポート、変更履歴
 | ファイル | {USDJPY,EURJPY,EURUSD,GBPUSD}_H1.csv、_M5.csv、calendar.csv、meta.json |
 | 列 | time（UTC）, server_time, server_utc_offset_h, open, high, low, close, tick_volume, spread（points）, real_volume |
 | 時刻 | 保存はUTC。XMサーバー時間はEU夏時間中UTC+3、それ以外UTC+2。H4・D1はサーバー時間の区切りで作る（MT5と同じ足にする） |
-| 経済指標 | calendar.csv（MT5経済カレンダー、2019〜、UTF-16、時刻はサーバー時間、importance列あり） |
+| 経済指標 | calendar.csv（MT5経済カレンダー、2019〜、UTF-16、importance列あり）。時刻はサーバー時間とされていたが、実際は年間を通して UTC+2（2026-12-22 に確認。docs/spec_filters.md） |
 | 欠落 | 欠けた足は補完せず欠落として記録する |
 | 取引ログ | ルールID、ペア、方向、エントリー・決済時刻と価格、ロット、損益（pips・口座通貨）、MFE、MAE、エントリー時の環境タグ |
 
