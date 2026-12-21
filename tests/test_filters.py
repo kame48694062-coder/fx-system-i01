@@ -22,7 +22,8 @@ CFG = load_config()
 REPRO = with_overrides(CFG)
 REF = load_config("reference_i01")
 # 既存の値と10%を超えてずれる条件（検証期間）。原因は元データの時刻の修正（2026-12-15）で、元のコードを
-# 今のデータで動かしても同じだけずれる（test_filtered_totals_match_original_code）。どちらも比較用の条件
+# 今のデータで動かしても同じだけずれる（test_filtered_totals_match_original_code）。どちらも比較用の条件。
+# 2026-12-22 にユーザーが認めた（docs/decisions.md）
 DATA_SHIFT = {("robust4", "test"), ("robust4_plus_early", "test")}
 
 
@@ -52,7 +53,7 @@ def test_filter_sets_follow_spec():
     assert (f["low_vol_ratio"], f["early_move_ratio"]) == (0.85, 0.5)
     assert f["news_calendar"] is True and f["news_block_minutes"] == [-30, 60]
     assert f["news_currencies"] == {"USDJPY": ["USD", "JPY"], "EURJPY": ["EUR", "JPY"]}
-    assert f["apply"] in ("shadow", "signal")
+    assert f["apply"] == "shadow"   # 2026-12-22 ユーザー決定（docs/decisions.md）
     assert REPRO["filters"]["news_calendar"] is False and REPRO["strategy_common"]["news_approx"]["enabled"] is True
     with pytest.raises(ValueError):
         filter_conditions("no_such_set", CFG)
