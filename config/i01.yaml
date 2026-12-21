@@ -64,11 +64,41 @@ features:   # 指標と環境タグ（T3）。元の環境分析のコードと�
     ny: {tz: America/New_York, start: 8, end: 17}
     tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
 
-rules:
-  S07: {pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
-  S01: {pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 4.0}
-  S18_USDJPY: {pair: USDJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 3.0}
-  S08: {pair: USDJPY, tf: H4, sl_k: 1.5}
-  S02: {pair: USDJPY, tf: H1, adx_min: 20, trend: 200, sl_k: 2.0}
-  S18_EURJPY: {pair: EURJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 2.0}
-  S12_EURJPY: {pair: EURJPY, tf: H1, sl_k: 2.0, tp_k: 3.0, compare_only: true}
+backtest:
+  entry_on_exit_bar: false   # 損切り・利確で決済した足と、決済を決めた足のエントリーシグナルは使わない（元の検証と同じ）
+
+strategy_common:   # ルール共通（T5）。元の検証コード engine.py と同じ決まり。docs/spec_rules.md
+  atr: {period: 14, method: ewm}
+  adx_method: ewm          # ADXは係数1/14の指数平均を最初の足から（元の検証と同じ）。wilder も選べる
+  indicator_warmup: false  # EMA・MACDを最初の足から計算する（元の検証と同じ）。true なら本数がたまるまでシグナルなし
+  h4_cut: utc   # 4時間足ルールの足。utc=H1をUTC 0・4・8…時で区切る（元の検証と同じ）、server=T2のH4（MT5と同じ足）
+  sessions:   # 足の始まりの現地時間 [start, end) 時
+    europe: {tz: Europe/London, start: 7, end: 16}
+    ny: {tz: America/New_York, start: 8, end: 17}
+    tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
+  news_approx:   # 元の検証の近似の指標停止（毎日この現地時刻の前後は新規なし）。T6で経済カレンダーの停止に置き換える
+    enabled: true
+    before_h: 0.5
+    after_h: 1.0
+    windows:
+      - {tz: America/New_York, at: 8.5}
+      - {tz: America/New_York, at: 10.0}
+      - {tz: Europe/London, at: 7.0}
+  candles:
+    engulf_min_prev_body_atr: 0.3   # 包み足: 前の実体がATRのこの倍以上
+    pin_wick_body: 2.0              # ピンバー: 長いヒゲが実体のこの倍以上
+    pin_other_wick: 0.25            # 反対のヒゲが値幅のこの割合以下
+    pin_min_range_atr: 0.5          # 値幅がATRのこの倍以上
+
+rules:   # sessions を書かないルールは全時間帯
+  S07: {logic: S07, pair: USDJPY, tf: H4, n_in: 55, n_out: 10, sl_k: 3.0}
+  S01: {logic: S01, pair: USDJPY, tf: H1, fast: 21, slow: 55, trend: 200, sl_k: 2.0, tp_k: 3.0, sessions: [europe, ny]}   # tp_k は 2026-12-21 に 4.0 から 3.0 へ（docs/decisions.md）
+  S18_USDJPY: {logic: S18, pair: USDJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 3.0, sessions: [europe, ny]}   # 通貨強弱は data.symbols の4ペアから
+  S08: {logic: S08, pair: USDJPY, tf: H4, tenkan: 9, kijun: 26, senkou_b: 52, sl_k: 1.5}
+  S02: {logic: S02, pair: USDJPY, tf: H1, adx_min: 20, adx_period: 14, macd_fast: 12, macd_slow: 26, macd_signal: 9, trend: 200, sl_k: 2.0, sessions: [europe, ny]}
+  S18_EURJPY: {logic: S18, pair: EURJPY, tf: H1, n: 20, sl_k: 1.5, tp_k: 2.0, sessions: [europe, ny]}
+  S12_EURJPY: {logic: S12, pair: EURJPY, tf: H1, sl_k: 2.0, tp_k: 3.0, adx_period: 14, adx_trend: 25, adx_range: 20, trend: 200, pullback_ema: 21, pullback_atr: 0.3, bb_n: 20, bb_k: 2.0, bb_ddof: 1, max_bars: 72, sessions: [europe, ny], sessions_range: [tokyo], compare_only: true}
+
+reproduce:   # 既存の検証PFの再現（T5）。比較先は config/reference_i01.yaml、結果は docs/reproduction_T5.md
+  cost_pips: {USDJPY: 1.5, EURJPY: 2.1}   # 元の検証のコスト（往復。H1のスプレッドの中央値）。再現の比較にだけ使う。合格判定は cost の 3pips
+  param_overrides: {}   # 比較先が設定と違うパラメータで出されているルールがあれば、ここに書く（今は無し）

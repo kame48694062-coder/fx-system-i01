@@ -8,6 +8,7 @@ from fxsys.backtest.simulator import (
     EXIT_END,
     EXIT_SIGNAL,
     EXIT_SL,
+    EXIT_TIME,
     EXIT_TP,
     make_signals,
     simulate,
@@ -255,3 +256,56 @@ def test_real_data_no_lookahead_and_accounting():
     assert ((full["exit_price"].to_numpy() <= ex["high"].to_numpy()) & (full["exit_price"].to_numpy() >= ex["low"].to_numpy())).all()
     assert (full["entry_time"].to_numpy()[1:] >= full["exit_time"].to_numpy()[:-1]).all()
     assert (full["mfe_pips"] >= -1e-9).all() and (full["mae_pips"] >= -1e-9).all()
+
+
+# ---------- T5で足した決まり: 時間切れと、決済した足のシグナル ----------
+def test_max_bars_exits_at_next_open():
+    # 足1で約定。3本目（足3）の確定で時間切れ、足4の始値で決済
+    bars = make_bars([(100, 100.1, 99.9, 100)] * 2 + [(100, 100.2, 99.9, 100.1), (100.1, 100.3, 100, 100.2), (100.25, 100.3, 100.2, 100.3), (100.3, 100.4, 100.2, 100.3)])
+    sig = enter(bars, 0, 1, 1.0)
+    sig["max_bars"] = np.nan
+    sig.loc[0, "max_bars"] = 3
+    t = one(simulate(bars, sig, PIP, FREE))
+    assert t["exit_reason"] == EXIT_TIME
+    assert t["exit_time"] == bars["time"][4] and t["exit_price"] == 100.25
+    assert t["bars_held"] == 3
+    assert t["pnl_pips"] == pytest.approx(25.0)
+
+
+def test_max_bars_does_not_override_stop():
+    bars = make_bars([(100, 100.1, 99.9, 100), (100, 100.1, 99.9, 100), (100, 100.1, 99.4, 99.5), (99.5, 99.6, 99.4, 99.5)])
+    sig = enter(bars, 0, 1, 0.5)
+    sig["max_bars"] = 2.0
+    t = one(simulate(bars, sig, PIP, FREE))
+    assert t["exit_reason"] == EXIT_SL and t["exit_price"] == 99.5
+
+
+def test_max_bars_must_be_positive():
+    bars = make_bars([(100, 100.1, 99.9, 100)] * 3)
+    sig = enter(bars, 0, 1, 0.5)
+    sig["max_bars"] = 0.0
+    with pytest.raises(ValueError):
+        simulate(bars, sig, PIP, FREE)
+
+
+def test_entry_signal_on_stop_bar_is_dropped_when_disabled():
+    # 足1で約定、足2で損切り。足2にも買いシグナルがある
+    bars = make_bars([(100, 100.1, 99.9, 100), (100, 100.1, 99.9, 100), (100, 100.1, 99.4, 99.6), (99.6, 99.7, 99.5, 99.6), (99.6, 99.7, 99.5, 99.6)])
+    sig = enter(bars, 0, 1, 0.5)
+    sig.loc[2, ["entry", "sl_dist"]] = [1, 0.5]
+    assert len(simulate(bars, sig, PIP, FREE)) == 2  # 既定では足3の始値で入り直す
+    assert len(simulate(bars, sig, PIP, FREE, entry_on_exit_bar=False)) == 1
+    sig.loc[3, ["entry", "sl_dist"]] = [1, 0.5]  # 次の足のシグナルは使う
+    t = simulate(bars, sig, PIP, FREE, entry_on_exit_bar=False)
+    assert len(t) == 2 and t.iloc[1]["entry_time"] == bars["time"][4]
+
+
+def test_no_reversal_on_exit_signal_bar_when_disabled():
+    bars = make_bars([(100, 100.1, 99.9, 100)] * 5)
+    sig = enter(bars, 0, 1, 1.0)
+    sig.loc[2, "exit_long"] = True
+    sig.loc[2, ["entry", "sl_dist"]] = [-1, 1.0]
+    t = simulate(bars, sig, PIP, FREE)
+    assert len(t) == 2 and t.iloc[1]["side"] == -1  # 既定では同じ始値で持ち替える
+    t = one(simulate(bars, sig, PIP, FREE, entry_on_exit_bar=False))
+    assert t["exit_reason"] == EXIT_SIGNAL and t["exit_time"] == bars["time"][3]

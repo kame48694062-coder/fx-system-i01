@@ -23,7 +23,7 @@
 | ルール | ペア・足 | エントリー | 決済 | 初期パラメータ |
 |---|---|---|---|---|
 | S07 ドンチャン | USDJPY 4H | n_in本の高値・安値ブレイク | n_out本の反対側ブレイク、ATR×sl_kで損切り | n_in=55、n_out=10、sl_k=3.0 |
-| S01 EMAクロス | USDJPY 1H | 200EMAの方向に限り、21EMAと55EMAのクロス | ATR×sl_k損切り、ATR×tp_k利確 | fast=21、slow=55、sl_k=2.0、tp_k=4.0 |
+| S01 EMAクロス | USDJPY 1H | 200EMAの方向に限り、21EMAと55EMAのクロス | ATR×sl_k損切り、ATR×tp_k利確 | fast=21、slow=55、sl_k=2.0、tp_k=3.0（2026-12-21 に 4.0 から訂正。既存の検証PFは 3.0 の結果で、4.0 は旧データ用の別の行の値だった） |
 | S18 通貨強弱 | USDJPY 1H | 最強通貨と最弱通貨の組み合わせで、強い方向への押し目の包み足 | ATR×1.5損切り、ATR×tp_k利確 | n=20、tp_k=3.0 |
 | S08 一目均衡表 | USDJPY 4H | 雲と同じ方向の転換線・基準線クロス | 基準線割れ、またはATR×sl_k損切り | sl_k=1.5 |
 | S02 MACD＋ADX | USDJPY 1H | ADXがadx_min以上で、200EMA方向へのMACDクロス | 反対シグナル、またはATR×sl_k損切り | adx_min=20、sl_k=2.0 |

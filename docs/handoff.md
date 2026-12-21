@@ -13,10 +13,15 @@
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
   - 環境タグは元の環境分析のコードと突き合わせ済み（2026-12-21。env_analysis.py と engine.py の全文は https://claude.ai/artifact/5UuDoYewiWW6TkAb8jb3gX ）: 4時間足はUTC 0・4・8…時区切り、日足はUTC22時区切り（どちらもH1から作る。T2の H4・D1 とは別）、EMA20・50・100・200、ATRは係数1/14の指数平均、250日中央値、時間帯は欧米重複がNY8〜12時。前回値幅の round3.py は未入手。残る違いは docs/spec_env_tags.md の「元コードとの突き合わせ」
   - T5で使う engine.py の決まり（EMAは最初の足から、ボリンジャーは標本標準偏差、コストは往復 USDJPY 1.6・EURJPY 2.0pips）も同じ節に書いた
-- T4（約定シミュレータとコストモデル）完了。次は T5（6ルール＋比較用S12の実装と、既存PFの再現）
+- T4（約定シミュレータとコストモデル）完了
   - `fxsys.backtest.simulator.simulate(bars, signals, pip_size, cost)` が取引一覧を返す。シグナル表は `make_signals(index)` に entry（±1）・sl_dist・tp_dist・exit_long・exit_short を入れる。コストは `CostModel.from_config(cfg["cost"], "judge" または "ref")`
   - 約定とコストの決まりは docs/spec_backtest.md。スリッページとスワップは config で 0（未設定）のまま。値を入れるときはユーザーに確認する
-  - T5の最初に、既存の検証PFを docs/reference_results.md へ書き出す（スプレッドシートの戦略エビデンス・MT5検証タブ）。差が10%を超えたら止めて報告
+- T5（6ルール＋比較用S12の実装と、既存PFの再現）完了（2026-12-21、PR #8）。次は T6（環境フィルターと指標カレンダー停止）
+  - 7ルールは元の検証コードの定義どおり（`src/fxsys/strategies/`、定義は docs/spec_rules.md）。元のコードは 2026-12-21 にユーザーが共有し、7組に使う部分を tests/original_engine.py に写してある。同じデータで動かすと、取引の回数・時刻・方向が元のコードと完全に一致する
+  - `fxsys.strategies.runner.run_rule(rule_id, cfg, cost)` で取引一覧が出る。既存PFとの比較は docs/reproduction_T5.md（`python -m fxsys.reports.reproduce` で作り直す）。比較先は docs/reference_results.md と config/reference_i01.yaml
+  - 既存PFと10%以内: 6組と7組の合計（検証 1.23→1.19）。S07 の検証だけ −11%（1.19→1.06）で、原因は元データの時刻修正（2026-12-15、fx-strategy-data e6c4d5a）。ユーザーが認めた（docs/decisions.md）。既存のフィルターありの値（1.50・1.96）も修正前のデータの値なので、T6でも同じ程度のずれが出うる。ずれたら、元のコードを今のデータで動かした値と比べて原因を分ける
+  - S01 の tp_k は 3.0（2026-12-21 ユーザー決定。仕様書の 4.0 を訂正。docs/decisions.md）
+  - T6で使う元のコード（round3.py の前回値幅・序盤、round3_wf.py の堅牢4＋序盤除外、env_analysis.py のタグ付け）の全文は、ユーザーが共有したファイルにある（プロジェクトの共有ファイル uploads/hearth/5d5211bb-ef42-4055-9fb5-8af4e25b5b1c）。T6の最初に docs/spec_env_tags.md の「残っている違い」と突き合わせる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8）、docs/spec_common.md
 - フェーズ: docs/dev_plan.md

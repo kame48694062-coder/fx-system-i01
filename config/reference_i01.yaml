@@ -1,0 +1,13 @@
+# 既存の検証PF（T5の再現の比較先）。2026-12-21 にスプレッドシートから書き出した。説明は docs/reference_results.md
+# 出どころ: 「FX戦略ノウハウ集」の環境分析タブ（候補別・条件なし・元の戦略）。MT5検証タブの MT5学習期間／MT5検証期間 と同じ値
+# 学習 = エントリーが2019〜2023年、検証 = 2024年以降。コストは往復 USDJPY 1.5pips、EURJPY 2.1pips（当時のH1スプレッドの中央値）
+# 元データは fx-strategy-data のコミット 564dbfb（2026-12-08 16:00 UTC まで。時刻の修正前）
+rules:
+  S07:        {train: {n: 121, wins: 46, gp: 5912.3, gl: 4769.1, pf: 1.24}, test: {n: 71, wins: 31, gp: 4628.4, gl: 3890.3, pf: 1.19}}
+  S01:        {train: {n: 149, wins: 67, gp: 3596.6, gl: 2767.4, pf: 1.30}, test: {n: 85, wins: 36, gp: 2309.8, gl: 2334.0, pf: 0.99}}
+  S18_USDJPY: {train: {n: 67, wins: 22, gp: 944.4, gl: 1228.6, pf: 0.77}, test: {n: 55, wins: 25, gp: 1792.0, gl: 1174.5, pf: 1.53}}
+  S08:        {train: {n: 122, wins: 32, gp: 3916.1, gl: 3907.5, pf: 1.00}, test: {n: 66, wins: 23, gp: 3028.4, gl: 2289.3, pf: 1.32}}
+  S02:        {train: {n: 248, wins: 79, gp: 3000.5, gl: 3505.8, pf: 0.86}, test: {n: 127, wins: 45, gp: 2872.3, gl: 2201.8, pf: 1.30}}
+  S18_EURJPY: {train: {n: 113, wins: 48, gp: 1993.0, gl: 2045.6, pf: 0.97}, test: {n: 60, wins: 31, gp: 1534.8, gl: 1240.7, pf: 1.24}}
+  S12_EURJPY: {train: {n: 267, wins: 139, gp: 3429.9, gl: 4292.2, pf: 0.80}, test: {n: 144, wins: 88, gp: 2938.4, gl: 2459.3, pf: 1.19}}
+total_7:      {train: {n: 1087, wins: 433, gp: 22792.8, gl: 22516.2, pf: 1.01}, test: {n: 608, wins: 279, gp: 19104.1, gl: 15589.9, pf: 1.23}}

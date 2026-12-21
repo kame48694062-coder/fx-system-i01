@@ -7,6 +7,8 @@
   利確を越えて始まった場合は利確の値で決済する（有利な側には寄せない）
 - コストは CostModel で損益から引く。ロットと金額はここでは扱わない（リスク管理で計算する）
 - 1つのルール・1つのペアにつき、同時に持つポジションは1つ
+- signals に max_bars 列があれば、約定した足を1本目として max_bars 本目の確定で時間切れとし、次の足の始値で決済する
+- entry_on_exit_bar=False なら、損切り・利確で決済した足と、決済を決めた足のエントリーシグナルは使わない（元の検証と同じ）
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ TRADE_COLUMNS = [
 EXIT_SL = "sl"
 EXIT_TP = "tp"
 EXIT_SIGNAL = "signal"
+EXIT_TIME = "time"
 EXIT_END = "end_of_data"
 
 
@@ -55,8 +58,13 @@ def make_signals(index: pd.Index) -> pd.DataFrame:
     )
 
 
-def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: CostModel) -> pd.DataFrame:
+def simulate(
+    bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: CostModel, entry_on_exit_bar: bool = True
+) -> pd.DataFrame:
     """シグナルを約定させて取引一覧を返す。
+
+    entry_on_exit_bar=True なら、決済と同じ足のエントリーシグナルも使う（反対方向なら同じ始値で持ち替える）。
+    False なら、ポジションを閉じた足・決済を決めた足のシグナルは捨てる。
 
     bars と signals は同じ行数・同じ並び。signals の行 t は、足 t が確定した時点の判断。
     データの終わりまで残ったポジションは最後の足の終値で閉じ、exit_reason を end_of_data にする。
@@ -80,6 +88,10 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
     tp_dist = signals["tp_dist"].to_numpy(dtype=float)
     exit_long = signals["exit_long"].to_numpy(dtype=bool)
     exit_short = signals["exit_short"].to_numpy(dtype=bool)
+    if "max_bars" in signals.columns:
+        max_bars = signals["max_bars"].to_numpy(dtype=float)
+    else:
+        max_bars = np.full(len(o), np.nan)
     if not np.isin(entry, (-1.0, 0.0, 1.0)).all():
         raise ValueError("simulate: entry は +1・0・−1 のどれか")
     wants = entry != 0
@@ -87,11 +99,14 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
         raise ValueError("simulate: エントリーには正の sl_dist が要る")
     if (wants & ~np.isnan(tp_dist) & ~(tp_dist > 0)).any():
         raise ValueError("simulate: tp_dist は正の数か NaN")
+    if (wants & ~np.isnan(max_bars) & ~(max_bars >= 1)).any():
+        raise ValueError("simulate: max_bars は1以上か NaN")
 
     trades: list[dict] = []
     pos: dict | None = None
     pending_entry: int | None = None  # シグナルが出た足の番号
     pending_exit = False
+    pending_reason = EXIT_SIGNAL
 
     def close(i: int, price: float, reason: str) -> None:
         nonlocal pos
@@ -132,7 +147,7 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
     for i in range(len(o)):
         # 1. 前の足で決めた決済を、この足の始値で行う
         if pos is not None and pending_exit:
-            close(i, o[i], EXIT_SIGNAL)
+            close(i, o[i], pending_reason)
         pending_exit = False
 
         # 2. 前の足で出たエントリーを、この足の始値で約定させる
@@ -146,6 +161,7 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
                 "i": i,
                 "price": price,
                 "sl_dist": sl_dist[s],
+                "max_bars": max_bars[s],
                 "sl": price - side * sl_dist[s],
                 "tp": price + side * tp_dist[s],  # tp_dist が NaN なら NaN（利確なし）
                 "best": side * price,
@@ -154,6 +170,7 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
         pending_entry = None
 
         # 3. この足の中での損切り・利確。損切りを先に見る
+        had_position = pos is not None
         if pos is not None:
             side = pos["side"]
             adverse = lo[i] if side > 0 else h[i]
@@ -171,7 +188,11 @@ def simulate(bars: pd.DataFrame, signals: pd.DataFrame, pip_size: float, cost: C
         # 4. この足の確定で出たシグナルを、次の足に持ち越す
         if pos is not None:
             pending_exit = bool(exit_long[i] if pos["side"] > 0 else exit_short[i])
-        if entry[i] != 0 and (pos is None or pending_exit):
+            pending_reason = EXIT_SIGNAL
+            if not pending_exit and i - pos["i"] + 1 >= pos["max_bars"]:  # max_bars が NaN なら常に False
+                pending_exit, pending_reason = True, EXIT_TIME
+        closing_here = pending_exit or (had_position and pos is None)
+        if entry[i] != 0 and (pos is None or pending_exit) and (entry_on_exit_bar or not closing_here):
             pending_entry = i
 
     if pos is not None:
