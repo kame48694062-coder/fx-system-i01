@@ -15,8 +15,9 @@ from fxsys.reports.reproduce import (
 
 CFG = load_config()
 REF = load_config("reference_i01")
-# 元の検証コードが手元に無く、定義を確定できていないルール（docs/reproduction_T5.md）。確定したらここから外す
-NOT_REPRODUCED = {"S07", "S18_USDJPY", "S18_EURJPY", "S12_EURJPY", "total_7"}
+# 既存の値と10%を超えてずれる組。原因は元データの時刻の修正（2026-12-15）で、元のコードを今のデータで
+# 動かしても同じだけずれる（docs/reproduction_T5.md）。比較先をどうするかはユーザーの確認待ち
+NOT_REPRODUCED = {"S07"}
 
 
 @pytest.fixture(scope="module")
@@ -36,7 +37,7 @@ def test_reference_covers_every_rule():
 
 
 def test_reproduce_settings_do_not_touch_judgement_cost():
-    assert CFG["reproduce"]["cost_pips"] == {"USDJPY": 1.6, "EURJPY": 2.0}
+    assert CFG["reproduce"]["cost_pips"] == {"USDJPY": 1.5, "EURJPY": 2.1}
     assert CFG["cost"]["spread_pips_judge"] == 3.0
     used = with_overrides(CFG)
     assert used["rules"]["S01"]["tp_k"] == 3.0 and CFG["rules"]["S01"]["tp_k"] == 4.0  # 元の設定は変えない
@@ -63,7 +64,7 @@ def test_rule_reproduces_reference_pf(table, rule_id):
 
 
 @pytest.mark.parametrize("rule_id", sorted(NOT_REPRODUCED))
-@pytest.mark.xfail(reason="元の検証の戦略コードが未入手で定義を確定できていない（docs/reproduction_T5.md）", strict=False)
+@pytest.mark.xfail(reason="元データの時刻修正によるずれ。元のコードでも同じ（docs/reproduction_T5.md）", strict=True)
 def test_rule_not_yet_reproduced(table, rule_id):
     rows = table[table["rule"] == rule_id]
     assert rows["ok"].all(), rows.to_string()

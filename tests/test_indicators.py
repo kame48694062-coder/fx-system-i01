@@ -134,3 +134,33 @@ def test_no_lookahead_when_truncated():
     for cut in (120, 200, 299):
         part = calc(high[:cut], low[:cut], close[:cut])
         pd.testing.assert_frame_equal(part, full.iloc[:cut], check_exact=False, rtol=1e-12)
+
+
+# ---------- T5で足した選択肢（元の検証コードと同じ出し始め） ----------
+def test_ema_without_warmup_starts_at_first_bar():
+    x = pd.Series([1.0, 2.0, 3.0, 4.0])
+    out = ind.ema(x, 3, warmup=False)
+    assert out.tolist() == pytest.approx([1.0, 1.5, 2.25, 3.125])  # 係数0.5、最初の値が初期値
+    assert ind.ema(x, 3).isna().tolist() == [True, True, False, False]
+    assert ind.ema(x, 3).iloc[3] == pytest.approx(3.125)  # 値そのものは同じ
+
+
+def test_adx_ewm_matches_original_formula():
+    rng = np.random.default_rng(0)
+    close = pd.Series(100 + rng.normal(0, 0.3, 300).cumsum())
+    high, low = close + rng.uniform(0.05, 0.3, 300), close - rng.uniform(0.05, 0.3, 300)
+    out = ind.adx(high, low, close, 14, method="ewm")
+    up, dn = high.diff(), -low.diff()
+    pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0))
+    mdm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0))
+    pc = close.shift()
+    tr = pd.concat([high - low, (high - pc).abs(), (low - pc).abs()], axis=1).max(axis=1)
+    a = tr.ewm(alpha=1 / 14, adjust=False).mean()
+    pdi = 100 * pdm.ewm(alpha=1 / 14, adjust=False).mean() / a
+    mdi = 100 * mdm.ewm(alpha=1 / 14, adjust=False).mean() / a
+    expect = (100 * (pdi - mdi).abs() / (pdi + mdi)).ewm(alpha=1 / 14, adjust=False).mean()
+    assert np.allclose(out["adx"], expect, equal_nan=True)
+    # 十分に本数がたまれば、ワイルダーの初期値で始めたものとほぼ同じ
+    assert abs(out["adx"].iloc[-1] - ind.adx(high, low, close, 14)["adx"].iloc[-1]) < 0.01
+    with pytest.raises(ValueError):
+        ind.adx(high, low, close, 14, method="x")

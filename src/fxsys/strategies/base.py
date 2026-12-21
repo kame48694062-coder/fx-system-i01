@@ -133,11 +133,13 @@ def build_signals(
     exit_long: pd.Series | None = None,
     exit_short: pd.Series | None = None,
     gate: pd.Series | None = None,
+    max_bars: int | None = None,
 ) -> pd.DataFrame:
     """simulator に渡すシグナル表を作る。
 
     買いと売りが同じ足で出たら買いを取る（元の検証と同じ）。損切り幅が出ていない足、
     gate が False の足はエントリーしない。決済シグナルは gate に関係なく出す。
+    max_bars を渡すと、その本数で時間切れにする（約定した足が1本目）。
     """
     sig = make_signals(bars.index)
     long = long.fillna(False).astype(bool)
@@ -150,6 +152,8 @@ def build_signals(
     sig["sl_dist"] = sl_dist.where(entry != 0)
     if tp_dist is not None:
         sig["tp_dist"] = tp_dist.where((entry != 0) & (tp_dist > 0))
+    if max_bars is not None:
+        sig["max_bars"] = np.where(entry != 0, float(max_bars), np.nan)
     if exit_long is not None:
         sig["exit_long"] = exit_long.fillna(False).astype(bool)
     if exit_short is not None:

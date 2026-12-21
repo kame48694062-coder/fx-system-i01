@@ -15,7 +15,8 @@ from fxsys.strategies.base import build_signals, cross_down, cross_up, entry_gat
 
 def signals(bars: pd.DataFrame, params: dict[str, Any], common: dict[str, Any], ctx: dict[str, Any]) -> pd.DataFrame:
     close = bars["close"]
-    fast, slow, trend = ema(close, params["fast"]), ema(close, params["slow"]), ema(close, params["trend"])
+    w = common["indicator_warmup"]
+    fast, slow, trend = ema(close, params["fast"], w), ema(close, params["slow"], w), ema(close, params["trend"], w)
     a = rule_atr(bars, common)
     return build_signals(
         bars,

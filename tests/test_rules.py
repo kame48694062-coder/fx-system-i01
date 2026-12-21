@@ -5,8 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import original_engine
 from fxsys.backtest.costs import CostModel
 from fxsys.config import load_config
+from fxsys.data.ingest import load_bars
+from fxsys.reports.reproduce import split_period, summarize, with_overrides
 from fxsys.strategies import s18_strength
 from fxsys.strategies.base import (
     build_signals,
@@ -138,128 +141,67 @@ def test_currency_strength_by_hand():
     closes = pd.DataFrame(
         {"USDJPY": [100.0, 102.0], "EURUSD": [1.0, 1.01], "GBPUSD": [1.0, 0.99], "EURJPY": [100.0, 103.0]}
     )
+    uj, eu, gu, ej = (100 * np.log(x) for x in (1.02, 1.01, 0.99, 1.03))
     s = s18_strength.currency_strength(closes, 1).iloc[1]
-    assert s["USD"] == pytest.approx((0.02 - 0.01 + 0.01) / 3)
-    assert s["EUR"] == pytest.approx((0.01 + 0.03) / 2)
-    assert s["JPY"] == pytest.approx(-(0.02 + 0.03) / 2)
-    assert s["GBP"] == pytest.approx(-0.01)
-    closes.loc[1, "GBPUSD"] = np.nan  # 1ペアでも欠ければ、その時刻は全通貨 NaN
-    assert s18_strength.currency_strength(closes, 1).iloc[1].isna().all()
+    assert s["USD"] == pytest.approx((uj - eu - gu) / 3)
+    assert s["EUR"] == pytest.approx((eu + ej) / 2)
+    assert s["JPY"] == pytest.approx(-(uj + ej) / 2)
+    assert s["GBP"] == pytest.approx(gu)
+    spread = s18_strength.pair_spread(closes, 1)
+    assert len(spread) == 1  # 値が出ていない最初の行は含めない
+    assert spread.iloc[0]["USDJPY"] == pytest.approx(s["USD"] - s["JPY"])
+    assert spread.abs().idxmax(axis=1).iloc[0] == "EURJPY"  # 強弱差が最大のペア
 
 
-# ---------- ルール（実データで、元の検証と同じ式で計算し直して比べる） ----------
-def _ema(s, n):
-    return s.ewm(span=n, adjust=False).mean()
+def test_currency_strength_skips_times_with_a_missing_pair():
+    closes = pd.DataFrame(
+        {"USDJPY": [100.0, 101.0, 102.0], "EURUSD": [1.0, 1.0, 1.01], "GBPUSD": [1.0, np.nan, 0.99], "EURJPY": [100.0, 101.0, 103.0]}
+    )
+    s = s18_strength.currency_strength(closes, 1)
+    assert list(s.index) == [0, 2]  # 欠けた時刻は飛ばし、そろった時刻どうしで比べる
+    assert s.loc[2, "GBP"] == pytest.approx(100 * np.log(0.99))
 
 
-def _atr(b, n=14):
-    pc = b.close.shift()
-    tr = pd.concat([b.high - b.low, (b.high - pc).abs(), (b.low - pc).abs()], axis=1).max(axis=1)
-    return tr.ewm(alpha=1 / n, adjust=False).mean()
+# ---------- ルール（実データで、元の検証コードの結果と比べる） ----------
+@pytest.fixture(scope="module")
+def h1_by_pair():
+    return {p: load_bars(p, "H1") for p in original_engine.PAIRS}
 
 
-def _gate(bars, rule_id):
-    return entry_gate(bars, CFG["rules"][rule_id].get("sessions"), COMMON)
+@pytest.mark.parametrize("rule_id", list(CFG["rules"]))
+def test_trades_match_original_code(h1_by_pair, ctx, rule_id):
+    """元の検証コード（tests/original_engine.py）と同じデータで動かし、取引が1対1で対応する。
+
+    エントリーの時刻・方向・回数は完全に一致。損益は、決済シグナルと時間切れの約定が
+    元は「その足の終値」、この実装は「次の足の始値」なので、その取引だけ少し違う。
+    """
+    cost = CFG["reproduce"]["cost_pips"]
+    used = with_overrides(CFG)
+    ours = run_rule(rule_id, used, CostModel(spread_pips=cost[used["rules"][rule_id]["pair"]]), ctx)
+    orig = original_engine.run(rule_id, h1_by_pair, cost)
+    assert len(ours) == len(orig) > 100
+    assert (ours["entry_time"].to_numpy() == orig["entry"].to_numpy()).all()
+    assert (ours["side"].to_numpy() == orig["dir"].to_numpy()).all()
+    diff = (ours["pnl_pips"].to_numpy() - orig["pips"].to_numpy())
+    by_price = ours["exit_reason"].isin(["sl", "tp"]).to_numpy()
+    assert np.abs(diff[by_price]).max() < 1e-6  # 損切り・利確で終わった取引は損益も同じ
+    assert (np.abs(diff) > 0.5).mean() < 0.10
+    for period, part in split_period(ours, used).items():
+        ref = split_period(orig.rename(columns={"entry": "entry_time", "pips": "pnl_pips"}), used)[period]
+        assert summarize(part)["pf"] == pytest.approx(summarize(ref)["pf"], rel=0.05)
 
 
-WARMUP = 500  # 指標の出し始めの違い（最初の数百本）を除いて比べる
-
-
-def test_s07_matches_original_formula(all_bars, ctx):
-    b = all_bars["S07"]
-    p = CFG["rules"]["S07"]
-    sig = rule_signals("S07", CFG, b, ctx)
-    hh, ll = b.high.rolling(p["n_in"]).max().shift(), b.low.rolling(p["n_in"]).min().shift()
-    h2, l2 = b.high.rolling(p["n_out"]).max().shift(), b.low.rolling(p["n_out"]).min().shift()
-    gate = _gate(b, "S07")
-    expect = np.where((b.close > hh) & gate, 1, np.where((b.close < ll) & gate, -1, 0))
-    assert (sig["entry"].to_numpy() == expect)[WARMUP:].all()
-    assert (sig["exit_long"] == (b.close < l2))[WARMUP:].all()
-    assert (sig["exit_short"] == (b.close > h2))[WARMUP:].all()
-    entered = sig["entry"] != 0
-    assert np.allclose(sig["sl_dist"][entered][WARMUP:], (p["sl_k"] * _atr(b))[entered][WARMUP:], rtol=1e-6)
-    assert sig["tp_dist"].isna().all()
-    assert abs(sig["entry"]).sum() > 100
-
-
-def test_s01_matches_original_formula(all_bars, ctx):
-    b = all_bars["S01"]
-    p = CFG["rules"]["S01"]
-    sig = rule_signals("S01", CFG, b, ctx)
-    f, s, t = _ema(b.close, p["fast"]), _ema(b.close, p["slow"]), _ema(b.close, p["trend"])
-    up = (f > s) & (f.shift() <= s.shift()) & (b.close > t)
-    down = (f < s) & (f.shift() >= s.shift()) & (b.close < t)
-    gate = _gate(b, "S01")
-    expect = np.where(up & gate, 1, np.where(down & gate, -1, 0))
-    assert (sig["entry"].to_numpy() == expect)[WARMUP:].all()
-    entered = (sig["entry"] != 0) & (b.index >= WARMUP)
-    assert np.allclose(sig["tp_dist"][entered] / sig["sl_dist"][entered], p["tp_k"] / p["sl_k"])
-    assert not sig["exit_long"].any() and not sig["exit_short"].any()
-
-
-def test_s08_matches_original_formula(all_bars, ctx):
-    b = all_bars["S08"]
-    p = CFG["rules"]["S08"]
-    sig = rule_signals("S08", CFG, b, ctx)
-
-    def mid(n):
-        return (b.high.rolling(n).max() + b.low.rolling(n).min()) / 2
-
-    tk, kj = mid(p["tenkan"]), mid(p["kijun"])
-    span = pd.concat([((tk + kj) / 2).shift(p["kijun"]), mid(p["senkou_b"]).shift(p["kijun"])], axis=1)
-    up = (tk > kj) & (tk.shift() <= kj.shift()) & (b.close > span.max(axis=1))
-    down = (tk < kj) & (tk.shift() >= kj.shift()) & (b.close < span.min(axis=1))
-    gate = _gate(b, "S08")
-    expect = np.where(up & gate, 1, np.where(down & gate, -1, 0))
-    assert (sig["entry"].to_numpy() == expect)[WARMUP:].all()
-    assert (sig["exit_long"] == (b.close < kj))[WARMUP:].all()
-    assert (sig["exit_short"] == (b.close > kj))[WARMUP:].all()
-
-
-def test_s02_entries_respect_conditions(all_bars, ctx):
-    b = all_bars["S02"]
-    p = CFG["rules"]["S02"]
-    sig = rule_signals("S02", CFG, b, ctx)
-    m = _ema(b.close, p["macd_fast"]) - _ema(b.close, p["macd_slow"])
-    s = _ema(m, p["macd_signal"])
-    up = ((m > s) & (m.shift() <= s.shift()))[WARMUP:]
-    down = ((m < s) & (m.shift() >= s.shift()))[WARMUP:]
-    part = sig[WARMUP:]
-    trend = _ema(b.close, p["trend"])[WARMUP:]
-    close = b.close[WARMUP:]
-    assert (part["exit_long"] == down).all() and (part["exit_short"] == up).all()
-    assert up[part["entry"] == 1].all() and (close > trend)[part["entry"] == 1].all()
-    assert down[part["entry"] == -1].all() and (close < trend)[part["entry"] == -1].all()
-    assert _gate(b, "S02")[WARMUP:][part["entry"] != 0].all()
-    assert (part["entry"] != 0).sum() > 300
-
-
-@pytest.mark.parametrize("rule_id", ["S18_USDJPY", "S18_EURJPY"])
-def test_s18_entries_respect_conditions(all_bars, ctx, rule_id):
-    b = all_bars[rule_id]
-    p = CFG["rules"][rule_id]
-    sig = rule_signals(rule_id, CFG, b, ctx)
-    base, quote = s18_strength.PAIR_LEGS[p["pair"]]
-    strength = s18_strength.currency_strength(ctx["closes"], p["n"]).reindex(b["time"])
-    longs, shorts = (sig["entry"] == 1).to_numpy(), (sig["entry"] == -1).to_numpy()
-    assert longs.sum() > 20 and shorts.sum() > 20
-    # 買いは 基軸通貨が最強・決済通貨が最弱 のときだけ。足は陽線、前の足は陰線
-    assert (strength[longs].idxmax(axis=1) == base).all() and (strength[longs].idxmin(axis=1) == quote).all()
-    assert (strength[shorts].idxmax(axis=1) == quote).all() and (strength[shorts].idxmin(axis=1) == base).all()
-    assert (b.close > b.open)[longs].all() and (b.close.shift() < b.open.shift())[longs].all()
-    assert (b.close < b.open)[shorts].all()
-    assert np.allclose(sig["tp_dist"][longs] / sig["sl_dist"][longs], p["tp_k"] / p["sl_k"])
-
-
-def test_s12_uses_both_regimes(all_bars, ctx):
-    b = all_bars["S12_EURJPY"]
+def test_s12_exits_and_time_limit(all_bars, ctx):
     p = CFG["rules"]["S12_EURJPY"]
-    sig = rule_signals("S12_EURJPY", CFG, b, ctx)
+    sig = rule_signals("S12_EURJPY", CFG, all_bars["S12_EURJPY"], ctx)
     entered = sig[sig["entry"] != 0]
-    ratio = entered["tp_dist"] / entered["sl_dist"]
-    trend_side = np.isclose(ratio, p["tp_k"] / p["sl_k"])
-    assert trend_side.sum() > 50 and (~trend_side).sum() > 50  # トレンド時とレンジ時の両方が出ている
-    assert (entered["tp_dist"] > 0).all()
+    assert (entered["max_bars"] == p["max_bars"]).all() and sig["max_bars"][sig["entry"] == 0].isna().all()
+    with_tp = entered["tp_dist"].notna()
+    assert with_tp.sum() > 50 and (~with_tp).sum() > 50  # トレンド時（利確あり）とレンジ時（利確なし）の両方
+    assert np.allclose(entered["tp_dist"][with_tp] / entered["sl_dist"][with_tp], p["tp_k"] / p["sl_k"])
+    trades = run_rule("S12_EURJPY", CFG, CostModel(spread_pips=2.1), ctx)
+    assert {"sl", "tp", "signal", "time"} <= set(trades["exit_reason"])
+    assert trades["bars_held"].max() <= p["max_bars"]
 
 
 # ---------- 先読みの点検と実行 ----------

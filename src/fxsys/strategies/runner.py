@@ -61,7 +61,13 @@ def run_rule(
     params = cfg["rules"][rule_id]
     bars = rule_bars(params, cfg["strategy_common"], processed_dir)
     ctx = load_context(cfg, processed_dir) if ctx is None else ctx
-    trades = simulate(bars, rule_signals(rule_id, cfg, bars, ctx), cfg["pip_size"][params["pair"]], cost)
+    trades = simulate(
+        bars,
+        rule_signals(rule_id, cfg, bars, ctx),
+        cfg["pip_size"][params["pair"]],
+        cost,
+        entry_on_exit_bar=cfg["backtest"]["entry_on_exit_bar"],
+    )
     trades.insert(0, "rule", rule_id)
     trades.insert(1, "pair", params["pair"])
     return trades

@@ -15,10 +15,11 @@ from fxsys.strategies.base import build_signals, cross_down, cross_up, entry_gat
 
 def signals(bars: pd.DataFrame, params: dict[str, Any], common: dict[str, Any], ctx: dict[str, Any]) -> pd.DataFrame:
     close = bars["close"]
-    m = macd(close, params["macd_fast"], params["macd_slow"], params["macd_signal"])
+    w = common["indicator_warmup"]
+    m = macd(close, params["macd_fast"], params["macd_slow"], params["macd_signal"], w)
     up, down = cross_up(m["macd"], m["signal"]), cross_down(m["macd"], m["signal"])
-    strong = adx(bars["high"], bars["low"], close, params["adx_period"])["adx"] >= params["adx_min"]
-    trend = ema(close, params["trend"])
+    strong = adx(bars["high"], bars["low"], close, params["adx_period"], common["adx_method"])["adx"] >= params["adx_min"]
+    trend = ema(close, params["trend"], w)
     return build_signals(
         bars,
         long=up & strong & (close > trend),

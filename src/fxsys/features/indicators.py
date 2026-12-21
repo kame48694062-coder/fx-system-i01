@@ -15,9 +15,12 @@ def sma(x: pd.Series, n: int) -> pd.Series:
     return x.rolling(n, min_periods=n).mean()
 
 
-def ema(x: pd.Series, n: int) -> pd.Series:
-    """指数移動平均。係数は 2/(n+1)、最初の値を初期値にする。最初の n-1 本は NaN。"""
-    return x.ewm(span=n, adjust=False, min_periods=n).mean()
+def ema(x: pd.Series, n: int, warmup: bool = True) -> pd.Series:
+    """指数移動平均。係数は 2/(n+1)、最初の値を初期値にする。最初の n-1 本は NaN。
+
+    warmup=False なら最初の足から値を返す（元の検証コード engine.py と同じ）。
+    """
+    return x.ewm(span=n, adjust=False, min_periods=n if warmup else 0).mean()
 
 
 def wilder(x: pd.Series, n: int) -> pd.Series:
@@ -65,8 +68,16 @@ def atr(high: pd.Series, low: pd.Series, close: pd.Series, n: int, method: str =
     raise ValueError(f"atr: method が不明 {method!r}")
 
 
-def adx(high: pd.Series, low: pd.Series, close: pd.Series, n: int) -> pd.DataFrame:
-    """ADX と +DI・−DI（ワイルダー）。列は plus_di, minus_di, adx。"""
+def adx(high: pd.Series, low: pd.Series, close: pd.Series, n: int, method: str = "wilder") -> pd.DataFrame:
+    """ADX と +DI・−DI。列は plus_di, minus_di, adx。
+
+    method="wilder" は最初の n 本の平均を初期値にするワイルダー平滑。
+    method="ewm" は係数 1/n の指数平均を最初の足から使う（元の検証コード engine.py と同じ）。
+    """
+    if method == "ewm":
+        return _adx_ewm(high, low, close, n)
+    if method != "wilder":
+        raise ValueError(f"adx: method が不明 {method!r}")
     up = high.diff()
     down = -low.diff()
     plus_dm = pd.Series(np.where((up > down) & (up > 0), up, 0.0), index=high.index)
@@ -82,10 +93,23 @@ def adx(high: pd.Series, low: pd.Series, close: pd.Series, n: int) -> pd.DataFra
     return pd.DataFrame({"plus_di": plus_di, "minus_di": minus_di, "adx": wilder(dx, n)})
 
 
-def macd(close: pd.Series, fast: int, slow: int, signal: int) -> pd.DataFrame:
-    """MACD。列は macd（短期EMA−長期EMA）, signal（macd のEMA）, hist。"""
-    line = ema(close, fast) - ema(close, slow)
-    sig = ema(line, signal)
+def _adx_ewm(high: pd.Series, low: pd.Series, close: pd.Series, n: int) -> pd.DataFrame:
+    up = high.diff()
+    down = -low.diff()
+    plus_dm = pd.Series(np.where((up > down) & (up > 0), up, 0.0), index=high.index)
+    minus_dm = pd.Series(np.where((down > up) & (down > 0), down, 0.0), index=high.index)
+    # TRは元のコードと同じく、最初の足で前の終値が無いとき 高値−安値 になる
+    atr_n = atr(high, low, close, n, "ewm")
+    plus_di = 100 * plus_dm.ewm(alpha=1 / n, adjust=False).mean() / atr_n
+    minus_di = 100 * minus_dm.ewm(alpha=1 / n, adjust=False).mean() / atr_n
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di)
+    return pd.DataFrame({"plus_di": plus_di, "minus_di": minus_di, "adx": dx.ewm(alpha=1 / n, adjust=False).mean()})
+
+
+def macd(close: pd.Series, fast: int, slow: int, signal: int, warmup: bool = True) -> pd.DataFrame:
+    """MACD。列は macd（短期EMA−長期EMA）, signal（macd のEMA）, hist。warmup は ema と同じ。"""
+    line = ema(close, fast, warmup) - ema(close, slow, warmup)
+    sig = ema(line, signal, warmup)
     return pd.DataFrame({"macd": line, "signal": sig, "hist": line - sig})
 
 
