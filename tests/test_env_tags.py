@@ -1,4 +1,6 @@
 """T3: 環境タグが手計算と一致し、先の足を見ていないことを確認する。"""
+import copy
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,7 +22,7 @@ def test_config_matches_original_analysis():
     assert f["ma_align"] == {"hours": 4, "cut_hour_utc": 0, "periods": [20, 50, 100, 200], "warmup": False}
     assert f["vol"] == {"atr_period": 14, "atr_method": "ewm", "median_window": 250, "median_min_periods": 120}
     assert f["atr"] == {"period": 14, "method": "ewm"}
-    assert f["swing"] == {"lookback_days": 20, "swing_days": 5, "skip_days": 5}
+    assert f["swing"] == {"lookback_days": 20, "swing_days": 5, "skip_days": 5, "progress_price": "daily_close"}
     assert list(f["sessions"]) == ["overlap", "europe", "ny", "tokyo"]
     assert f["sessions"]["overlap"] == {"tz": "America/New_York", "start": 8, "end": 12, "also": "europe"}
     assert f["sessions"]["europe"] == {"tz": "Europe/London", "start": 7, "end": 16}
@@ -222,13 +224,19 @@ def test_build_env_tags_by_hand():
     prev_up = move.clip(lower=0).iloc[-7:-2].max()
     prev_down = (-move).clip(lower=0).iloc[-7:-2].max()
     low5, high5 = past["low"].iloc[-5:].min(), past["high"].iloc[-5:].max()
-    close_now = h1.loc[h1["time"] == day, "close"].iloc[0]
+    close_now = past["close"].iloc[-1]   # 今回の進みは、確定した最後の日足の終値で測る（元の round3.py と同じ）
     assert row["prev_up"] == pytest.approx(prev_up)
     assert row["prev_down"] == pytest.approx(prev_down)
     assert row["progress_long"] == pytest.approx(max(close_now - low5, 0) / prev_up)
     assert row["progress_short"] == pytest.approx(max(high5 - close_now, 0) / prev_down)
     assert row["early_long"] == (row["progress_long"] < 0.5)
     assert row["early_short"] == (row["progress_short"] < 0.5)
+    # progress_price を h1_close にすると、判定するH1の終値で測る
+    h1_cfg = copy.deepcopy(SMALL_CFG)
+    h1_cfg["features"]["swing"]["progress_price"] = "h1_close"
+    row_h1 = et.build_env_tags(h1, h1_cfg)
+    row_h1 = row_h1[row_h1["time"] == day].iloc[0]
+    assert row_h1["progress_long"] == pytest.approx(max(h1.loc[h1["time"] == day, "close"].iloc[0] - low5, 0) / prev_up)
     # 前日の最後のH1（確定は前日の日足が閉じた時刻）から同じ日足の値になる
     prev_row = tags[tags["time"] == day - pd.Timedelta(hours=1)].iloc[0]
     assert prev_row["prev_up"] == pytest.approx(prev_up)

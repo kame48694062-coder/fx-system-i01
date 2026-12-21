@@ -11,3 +11,17 @@ rules:
   S18_EURJPY: {train: {n: 113, wins: 48, gp: 1993.0, gl: 2045.6, pf: 0.97}, test: {n: 60, wins: 31, gp: 1534.8, gl: 1240.7, pf: 1.24}}
   S12_EURJPY: {train: {n: 267, wins: 139, gp: 3429.9, gl: 4292.2, pf: 0.80}, test: {n: 144, wins: 88, gp: 2938.4, gl: 2459.3, pf: 1.19}}
 total_7:      {train: {n: 1087, wins: 433, gp: 22792.8, gl: 22516.2, pf: 1.01}, test: {n: 608, wins: 279, gp: 19104.1, gl: 15589.9, pf: 1.23}}
+
+# フィルターあり（7組の合計。T6の比較先）。環境分析タブ「フィルター効果」と、戦略エビデンスタブ（下の2つ）。
+# 元の検証は、フィルターなしの取引にエントリー時のタグを付け、当てはまる取引を除いている（後付けの除外）
+# gp・gl・wins が null の行はスプレッドシートに書かれていない。元のコードを修正前のデータ（564dbfb）で動かすと
+# どの行も一致し、空欄は 堅牢4＋序盤除外 学習 359回・155勝、検証 99勝、時間帯なし3条件 学習 668回・270勝、検証 153勝
+filters:
+  ma_against:         {conditions: [ma_against], label: "MA整列(4H)≠逆方向", train: {n: 877, wins: 346, pf: 1.06}, test: {n: 490, wins: 227, pf: 1.26}}
+  vol_low:            {conditions: [vol_low], label: "ボラ≠低", train: {n: 868, wins: 350, pf: 1.07}, test: {n: 431, wins: 198, pf: 1.27}}
+  session_ny:         {conditions: [session_ny], label: "時間帯≠NY", train: {n: 690, wins: 300, pf: 1.11}, test: {n: 411, wins: 203, pf: 1.31}}
+  session_overlap:    {conditions: [session_overlap], label: "時間帯≠欧米重複", train: {n: 972, wins: 384, pf: 1.05}, test: {n: 541, wins: 249, pf: 1.30}}
+  ma_and_vol:         {conditions: [ma_against, vol_low], label: "MA整列≠逆 かつ ボラ≠低", train: {n: 710, wins: 286, pf: 1.13}, test: {n: 346, wins: 163, pf: 1.39}}
+  robust4:            {conditions: [ma_against, vol_low, session_ny, session_overlap], label: "堅牢4条件", train: {n: 382, wins: 164, pf: 1.31}, test: {n: 200, wins: 106, pf: 1.76}}
+  robust4_plus_early: {conditions: [ma_against, vol_low, session_ny, session_overlap, early], label: "堅牢4条件＋序盤除外", train: {n: null, wins: null, pf: 1.35}, test: {n: 183, wins: null, pf: 1.96}}
+  no_session_3:       {conditions: [ma_against, vol_low, early], label: "時間帯なし3条件", train: {n: null, wins: null, pf: 1.16}, test: {n: 318, wins: null, pf: 1.50}}

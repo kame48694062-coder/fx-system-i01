@@ -75,6 +75,7 @@ def swing_levels(
     - prev_up / prev_down: swing 本間の終値の上昇幅・下落幅について、直近 skip 本を除いた
       その前の lookback 本での最大
     - high_n / low_n: 直近 lookback 本の高値・安値
+    - close: その足の終値（今回の進みを日足の終値で測るときに使う）
     """
     move = close - close.shift(swing)
     return pd.DataFrame(
@@ -83,6 +84,7 @@ def swing_levels(
             "prev_down": (-move).clip(lower=0).shift(skip).rolling(lookback, min_periods=lookback).max(),
             "high_n": high.rolling(lookback, min_periods=lookback).max(),
             "low_n": low.rolling(lookback, min_periods=lookback).min(),
+            "close": close,
         }
     )
 
@@ -136,7 +138,7 @@ def build_env_tags(h1: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
     - ma_align_h4: 4時間足のMAの並び（+1 上昇整列、−1 下降整列、0 整列なし）
     - vol_ratio / vol_low: 日足ATR÷1年中央値と、それが閾値未満か
     - prev_up / prev_down: 前回の同方向値幅（買い用・売り用）
-    - progress_long / progress_short: 今回の進み÷前回値幅（買い用・売り用）
+    - progress_long / progress_short: 今回の進み÷前回値幅（買い用・売り用）。今回の進みは、確定した日足の終値と20日高安値の差
     - early_long / early_short: 上の比が閾値未満（序盤）か
     - session_next: 次の足が始まる時刻（＝通常の約定時刻）の時間帯
     4時間足と日足はH1からUTC区切りで作る（bars_utc）。分からない値は NaN / NA のまま返す。
@@ -163,8 +165,13 @@ def build_env_tags(h1: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
     out["vol_low"] = _flag(dj["vol_ratio"] < filt["low_vol_ratio"], dj["vol_ratio"].notna())
     out["prev_up"] = dj["prev_up"]
     out["prev_down"] = dj["prev_down"]
-    long_move = (h1["close"] - dj["low_n"]).clip(lower=0)
-    short_move = (dj["high_n"] - h1["close"]).clip(lower=0)
+    # 今回の進みを測る「今の終値」。daily_close は確定した最後の日足の終値（元の round3.py と同じ）、h1_close は判定するH1の終値
+    price_by = s.get("progress_price", "daily_close")
+    if price_by not in ("daily_close", "h1_close"):
+        raise ValueError(f"progress_price が不明 {price_by!r}")
+    now = dj["close"] if price_by == "daily_close" else h1["close"]
+    long_move = (now - dj["low_n"]).clip(lower=0)
+    short_move = (dj["high_n"] - now).clip(lower=0)
     out["progress_long"] = long_move / dj["prev_up"].where(dj["prev_up"] > 0)
     out["progress_short"] = short_move / dj["prev_down"].where(dj["prev_down"] > 0)
     for side in ("long", "short"):

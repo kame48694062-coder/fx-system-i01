@@ -36,8 +36,12 @@ def summarize(trades: pd.DataFrame) -> dict[str, float]:
 
 
 def with_overrides(cfg: dict[str, Any]) -> dict[str, Any]:
-    """reproduce.param_overrides を rules に重ねた設定（比較先が使っていたパラメータ）。"""
+    """既存PFが出されたときの条件にした設定。
+
+    reproduce.param_overrides を rules に重ね、経済カレンダーの停止（既存PFには入っていない）を外す。
+    """
     out = copy.deepcopy(cfg)
+    out["filters"]["news_calendar"] = cfg["reproduce"]["news_calendar"]
     for rule_id, params in cfg["reproduce"].get("param_overrides", {}).items():
         out["rules"][rule_id].update(params)
     return out
@@ -49,7 +53,7 @@ def run_all(cfg: dict[str, Any], processed_dir: str | None = None) -> pd.DataFra
     parts = []
     for rule_id, params in cfg["rules"].items():
         cost = CostModel(spread_pips=float(cfg["reproduce"]["cost_pips"][params["pair"]]))
-        parts.append(run_rule(rule_id, cfg, cost, ctx, processed_dir))
+        parts.append(run_rule(rule_id, cfg, cost, ctx, processed_dir, filter_set=None))
     return pd.concat(parts, ignore_index=True)
 
 
