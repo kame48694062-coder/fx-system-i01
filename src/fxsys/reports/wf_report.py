@@ -31,6 +31,7 @@ SKIP_LABEL = {
     "dd_halt": "最大DDの全停止",
 }
 WF_RULE = "wf_rule"
+PERIODS_ALL = {**PERIOD_LABEL, "full": "全期間"}
 
 
 def universe_rules(cfg: dict[str, Any], universe: str) -> list[str]:
@@ -78,7 +79,7 @@ def apply_filter(trades: pd.DataFrame, cfg: dict[str, Any], filter_set: str | No
 
 
 def fixed_setting(trades: pd.DataFrame, cfg: dict[str, Any], filter_set: str | None, end: pd.Timestamp, mode: str = "main") -> dict[str, Any]:
-    """毎年同じ条件で止めたときの、学習・検証それぞれの成績。期間ごとに残高1から始める。"""
+    """毎年同じ条件で止めたときの、学習・検証・全期間（学習の始めから通し）の成績。それぞれ残高1から始める。"""
     kept = apply_filter(trades, cfg, filter_set)
     parts = split_period(kept, cfg)
     train_start, train_end = (pd.Timestamp(d, tz="UTC") for d in cfg["periods"]["train"])
@@ -86,6 +87,7 @@ def fixed_setting(trades: pd.DataFrame, cfg: dict[str, Any], filter_set: str | N
     out = {
         "train": evaluate(parts["train"], cfg, train_start, train_end, mode),
         "test": evaluate(parts["test"], cfg, test_start, end, mode),
+        "full": evaluate(kept, cfg, train_start, end, mode),
     }
     out["yearly"] = pd.concat([out["train"]["yearly"], out["test"]["yearly"]], ignore_index=True)
     return out
@@ -129,7 +131,7 @@ def build(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             out["wf"][key] = {"runs": runs, "choices": choices}
             b = out["fixed"][(*key, base)]
             out["accept"][key] = acceptance_rows(
-                b["train"]["perf"], b["test"]["perf"], year_pfs(runs[base]["yearly"], years), cfg["acceptance"]
+                b["train"]["perf"], b["test"]["perf"], b["full"]["perf"], year_pfs(runs[base]["yearly"], years), cfg["acceptance"]
             )
     out["trials"] = {
         "wf_decisions": len(years) * len(cfg["walkforward"]["relative_pf_rule"]["candidates"]),
@@ -184,11 +186,11 @@ def md_periods(res: dict[str, Any]) -> str:
     for u in UNIVERSES:
         for s in SPREADS:
             for fs in res["sets"]:
-                for period in ("train", "test"):
+                for period in ("train", "test", "full"):
                     e = res["fixed"][(u, s, fs)][period]
                     p = e["perf"]
                     lines.append(
-                        f"| {UNIVERSES[u]} | {SPREADS[s]} | {_set_label(fs)} | {PERIOD_LABEL[period]} | {p['n']} | {p['win_rate']:.1%} "
+                        f"| {UNIVERSES[u]} | {SPREADS[s]} | {_set_label(fs)} | {PERIODS_ALL[period]} | {p['n']} | {p['win_rate']:.1%} "
                         f"| {_pf(p['pf'])} | {_pf(p['pf_money'])} | {p['total_return']:+.1%} | {p['max_dd']:.1%} | {_pf(p['sharpe'])} | {_day(e['halt'])} |"
                     )
     return "\n".join(lines)
@@ -251,12 +253,12 @@ def md_limits(res: dict[str, Any]) -> str:
     ]
     for u in UNIVERSES:
         for s in SPREADS:
-            for period in ("train", "test"):
+            for period in ("train", "test", "full"):
                 runs = {"main": res["fixed"][(u, s, base)][period], **{m: res["fixed"][(u, s, base, m)][period] for m in ("off", "full")}}
                 skips = " | ".join(str(runs["main"]["skips"].get(r, 0)) for r in SKIP_REASONS if r != "dd_halt")
                 cells = " | ".join(f"{_pf(runs[m]['perf']['pf'])}（{runs[m]['perf']['n']}）・{runs[m]['perf']['max_dd']:.1%}" for m in modes)
                 lines.append(
-                    f"| {UNIVERSES[u]} | {SPREADS[s]} | {PERIOD_LABEL[period]} | {runs['main']['candidates']} | {skips} | {cells} | {_day(runs['main']['halt'])} |"
+                    f"| {UNIVERSES[u]} | {SPREADS[s]} | {PERIODS_ALL[period]} | {runs['main']['candidates']} | {skips} | {cells} | {_day(runs['main']['halt'])} |"
                 )
     return "\n".join(lines)
 
@@ -292,7 +294,7 @@ def to_markdown(res: dict[str, Any], cfg: dict[str, Any]) -> str:
     parts = [
         f"データは {end:%Y-%m-%d %H:%M} UTC まで。検証期間は {cfg['periods']['test'][0]} 以降、ウォークフォワードで適用した年は {res['years'][0]}〜{res['years'][-1]}年。",
         "### 1. 合格基準の7項目（基本の設定: 時間帯なし3条件。上限と日次・月次の停止込み）\n" + md_acceptance(res),
-        "### 2. 学習・検証の成績（上限と日次・月次の停止込み。最大DDの全停止は届いた日を記録）\n" + md_periods(res),
+        "### 2. 学習・検証・全期間の成績（上限と日次・月次の停止込み。最大DDの全停止は届いた日を記録）\n" + md_periods(res),
         "### 3. 年別（6組・3pips。PF（回数・損益率））\n" + md_yearly(res, "six", "judge"),
         "### 4. 年別（7組・3pips）\n" + md_yearly(res, "seven", "judge"),
         "### 5. ウォークフォワード（6組・3pips。各年のPF（回数））\n" + md_wf(res, "six", "judge"),

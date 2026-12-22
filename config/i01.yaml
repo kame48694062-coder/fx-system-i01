@@ -32,7 +32,7 @@ cost:
 pip_size: {USDJPY: 0.01, EURJPY: 0.01, EURUSD: 0.0001, GBPUSD: 0.0001}   # 1pipの価格幅
 
 risk:
-  risk_per_trade: 0.01
+  risk_per_trade: 0.003   # 2026-12-22 に 0.01 から変更（全期間の最大DDを15%以内に収めるため。docs/decisions.md）
   max_positions_total: 3
   max_positions_same_pair_same_dir: 2
   daily_loss_stop: 0.03

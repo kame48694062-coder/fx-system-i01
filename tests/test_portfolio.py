@@ -1,4 +1,6 @@
 """T7: 口座のリスク管理（同時ポジションの上限、日次・月次の停止、最大DDの全停止、ロット）。"""
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -6,7 +8,8 @@ from fxsys.config import load_config
 from fxsys.risk.portfolio import RiskLimits, run_portfolio, risk_day
 
 CFG = load_config()
-LIMITS = RiskLimits.from_config(CFG)
+CONFIGURED = RiskLimits.from_config(CFG)
+LIMITS = replace(CONFIGURED, risk_per_trade=0.01)   # 手計算のテストは、1取引のリスク1%で確かめる
 
 
 def trade(entry, exit_, r, pair="USDJPY", side=1):
@@ -19,8 +22,8 @@ def run(rows, **kw):
 
 def test_limits_come_from_decisions():
     # docs/decisions.md の値（確認なしに変えない）
-    assert (LIMITS.risk_per_trade, LIMITS.max_total, LIMITS.max_same_pair_dir) == (0.01, 3, 2)
-    assert (LIMITS.daily_loss_stop, LIMITS.monthly_loss_stop, LIMITS.max_drawdown_halt) == (0.03, 0.06, 0.15)
+    assert (CONFIGURED.risk_per_trade, CONFIGURED.max_total, CONFIGURED.max_same_pair_dir) == (0.003, 3, 2)   # リスクは 2026-12-22 に 1% から 0.3% へ
+    assert (CONFIGURED.daily_loss_stop, CONFIGURED.monthly_loss_stop, CONFIGURED.max_drawdown_halt) == (0.03, 0.06, 0.15)
 
 
 def test_risk_is_one_percent_of_balance_at_entry_and_compounds():

@@ -21,7 +21,7 @@ def test_docs_exist(doc):
 def test_risk_matches_decisions():
     risk = load_config()["risk"]
     assert risk == {
-        "risk_per_trade": 0.01,
+        "risk_per_trade": 0.003,   # 2026-12-22 ユーザー決定（1% から変更）
         "max_positions_total": 3,
         "max_positions_same_pair_same_dir": 2,
         "daily_loss_stop": 0.03,
