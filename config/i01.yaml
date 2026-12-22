@@ -77,7 +77,22 @@ features:   # 指標と環境タグ（T3）。元の環境分析のコードと�
     ny: {tz: America/New_York, start: 8, end: 17}
     tokyo: {tz: Asia/Tokyo, start: 9, end: 15}
 
+walkforward:   # ウォークフォワード（T7）。docs/spec_walkforward.md、docs/spec_common.md 6章
+  train_years: 3          # 3年で除外条件を決め、翌1年に適用する
+  first_test_year: 2022   # 2019〜2021年で決めて2022年に適用。以後1年ずつずらす
+  relative_pf_rule:       # 元の検証（round3_wf.py）の「相対PF規則」。結果を見る前に固定された規則
+    min_trades: 40        # 学習窓でその条件に当たる取引がこの回数以上
+    pf_ratio: 0.8         # 当たる取引のPFが、窓全体のPFのこの倍未満
+    min_worse_years: 2    # 窓の3年のうち、その年の全体PFを下回る年がこの数以上
+    candidates: [ma_against, vol_low, early, session_ny, session_overlap]   # 除外の候補（filters の条件）
+  fixed_sets: [no_session_3, robust4_plus_early]   # 毎年同じ条件で止める比較（基本と比較用）
+
+report:   # 年別レポート（T7）
+  trading_days_per_year: 260   # Sharpe の年率換算（平日の数）
+  loss_years: [2021, 2023]     # 負け年。どの条件が外れたかを環境タグで確認する
+
 backtest:
+  risk_day_boundary: {tz: America/New_York, hour: 17}   # 日次・月次の損失を数える日の区切り（NY17時＝サーバー日付の変わり目）。docs/spec_walkforward.md
   entry_on_exit_bar: false   # 損切り・利確で決済した足と、決済を決めた足のエントリーシグナルは使わない（元の検証と同じ）
 
 strategy_common:   # ルール共通（T5）。元の検証コード engine.py と同じ決まり。docs/spec_rules.md
