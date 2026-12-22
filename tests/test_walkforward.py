@@ -1,4 +1,6 @@
 """T7: ウォークフォワード（相対PF規則）、成績の指標、合格基準の表、レポート。"""
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -80,7 +82,7 @@ def port_of(rows):
         [{"pair": "USDJPY", "side": 1, "entry_time": pd.Timestamp(e, tz="UTC"), "exit_time": pd.Timestamp(x, tz="UTC"), "r_multiple": r, "pnl_pips": 10 * r}
          for e, x, r in rows]
     )
-    return run_portfolio(df, RiskLimits.from_config(CFG), enforce=False)
+    return run_portfolio(df, replace(RiskLimits.from_config(CFG), risk_per_trade=0.01), enforce=False)
 
 
 def test_performance_by_hand():
@@ -103,11 +105,13 @@ def test_acceptance_rows_use_registered_thresholds():
     assert (acc["wf_profitable_year_ratio_min"], acc["test_over_train_pf_min"], acc["net_sharpe_min"]) == (0.70, 0.70, 0.5)
     train = {"pf": 1.2, "max_dd": 0.2, "pf_money": 1.1}
     test = {"pf": 1.3, "win_rate": 0.449, "n": 99, "max_dd": 0.15, "sharpe": 0.5, "pf_money": 1.29}
-    rows = acceptance_rows(train, test, [1.2, 0.9, 1.1, float("nan"), 1.5], acc)
+    rows = acceptance_rows(train, test, {"max_dd": 0.15}, [1.2, 0.9, 1.1, float("nan"), 1.5], acc)
     judged = [r for r in rows if not r.get("reference")]
     assert len(judged) == 7
     assert [r["ok"] for r in judged] == [True, False, None, True, False, True, True]   # 取引回数が足りなければ保留、年の割合は 3/5
-    assert [r["ok"] for r in rows if r.get("reference")] == [False, False]
+    assert [r["ok"] for r in rows if r.get("reference")] == [False, True]
+    over = acceptance_rows(train, test, {"max_dd": 0.151}, [1.2], acc)
+    assert [r["ok"] for r in over if r["item"].startswith("最大ドローダウン")] == [False]   # 全期間の値で判定する
 
 
 @pytest.fixture(scope="module")
