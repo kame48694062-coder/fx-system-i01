@@ -115,8 +115,8 @@ def test_acceptance_rows_use_registered_thresholds():
 
 
 @pytest.fixture(scope="module")
-def result():
-    return wf_report.build(CFG)
+def result(wf_result):
+    return wf_result
 
 
 def test_universes_differ_only_by_s12():

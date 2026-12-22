@@ -90,6 +90,7 @@ walkforward:   # ウォークフォワード（T7）。docs/spec_walkforward.md�
 report:   # 年別レポート（T7）
   trading_days_per_year: 260   # Sharpe の年率換算（平日の数）
   loss_years: [2021, 2023]     # 負け年。どの条件が外れたかを環境タグで確認する
+  rule_min_trades: 30          # ルール単体の良し悪しを判定しない取引回数（これ未満。docs/spec_common.md 7章）
 
 backtest:
   risk_day_boundary: {tz: America/New_York, hour: 17}   # 日次・月次の損失を数える日の区切り（NY17時＝サーバー日付の変わり目）。docs/spec_walkforward.md
