@@ -26,6 +26,6 @@ filters:
   robust4_plus_early: {conditions: [ma_against, vol_low, session_ny, session_overlap, early], label: "堅牢4条件＋序盤除外", train: {n: null, wins: null, pf: 1.35}, test: {n: 183, wins: null, pf: 1.96}}
   no_session_3:       {conditions: [ma_against, vol_low, early], label: "時間帯なし3条件", train: {n: null, wins: null, pf: 1.16}, test: {n: 318, wins: null, pf: 1.50}}
 
-# 統合スプレッドシート「統合候補」タブの I-01 の行に、今入っている値（2026-12-23 に読んだ。T8の検証レポートで今回の値と並べる）
+# 統合スプレッドシート「統合候補」タブの I-01 の行に、2026-12-23 の書き換え前に入っていた値（T8の検証レポートで今回の値と並べる）
 # 7組（S12込み）・時間帯なし3条件・元の検証のコスト・修正前のデータの値で、上の filters.no_session_3 の検証と同じ
 sheet_candidate: {win_rate: 0.481, pf: 1.50, n: 318, source: "戦略エビデンス 17行目（MT5検証 2024-26）"}

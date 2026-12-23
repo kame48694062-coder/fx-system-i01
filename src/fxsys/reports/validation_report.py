@@ -1,9 +1,9 @@
 """検証レポート（T8）。docs/report_I-01.md の表を作り直す。
 
 使い方: python -m fxsys.reports.validation_report
-T5〜T7の結果を1つにまとめ、統合スプレッドシート「統合候補」タブに入れる値の案を出す。
+T5〜T7の結果を1つにまとめ、統合スプレッドシート「統合候補」タブに入れる値を出す。
 数値は wf_report.build と同じ計算（基本の設定は config の filters.base、判定のコストは 3pips）。
-合格基準は config の acceptance で、ここでは値を並べるだけ。スプレッドシートは書き換えない。
+合格基準は config の acceptance で、ここでは値を並べるだけ。スプレッドシートの書き換えは、ユーザーの了承を得て手で行う（2026-12-23 に反映済み）。
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def judged(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def sheet_values(res: dict[str, Any], reference: dict[str, Any]) -> list[dict[str, str]]:
-    """統合候補タブの I-01 の行に入れる値の案（今の値 → 今回の値）。採点の列は含めない。"""
+    """統合候補タブの I-01 の行に入れる値（書き換え前の値 → 今回の値）。採点の列は含めない。"""
     base = res["base"]
     test = res["fixed"][(*MAIN, base)]["test"]["perf"]
     full = res["fixed"][(*MAIN, base)]["full"]["perf"]
@@ -93,7 +93,7 @@ def md_acceptance(res: dict[str, Any]) -> str:
 
 
 def md_sheet(res: dict[str, Any], reference: dict[str, Any]) -> str:
-    lines = ["| 列 | 今の値 | 今回の値（案） |", "|---|---|---|"]
+    lines = ["| 列 | 書き換え前の値 | 今回の値 |", "|---|---|---|"]
     lines += [f"| {r['col']} | {r['now']} | {r['new']} |" for r in sheet_values(res, reference)]
     return "\n".join(lines)
 
@@ -150,7 +150,7 @@ def to_markdown(res: dict[str, Any], cfg: dict[str, Any], reference: dict[str, A
         f"データは {end:%Y-%m-%d %H:%M} UTC まで。基本の設定は {UNIVERSES[MAIN[0]]}・{_set_label(res['base'])}・{SPREADS[MAIN[1]]}・1取引のリスク {risk:.1%}。"
         f"学習は {cfg['periods']['train'][0][:4]}〜{cfg['periods']['train'][1][:4]}年、検証は {cfg['periods']['test'][0][:4]}年以降。",
         "### 1. 合格基準の7項目（基本の設定）\n" + md_acceptance(res),
-        "### 2. 統合候補タブ（I-01の行）に入れる値の案\n" + md_sheet(res, reference),
+        "### 2. 統合候補タブ（I-01の行）に入れた値\n" + md_sheet(res, reference),
         "### 3. 年別（基本の設定）\n" + md_years(res),
         "### 4. ルール別（基本の設定で口座として取った取引）\n" + md_rules(res, cfg),
         "### 5. S12の有無と、比較用の条件（3pips）\n" + md_compare(res),
