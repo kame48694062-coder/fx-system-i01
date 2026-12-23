@@ -132,3 +132,55 @@ reproduce:   # 既存の検証PFの再現（T5）。比較先は config/referenc
   cost_pips: {USDJPY: 1.5, EURJPY: 2.1}   # 元の検証のコスト（往復。H1のスプレッドの中央値）。再現の比較にだけ使う。合格判定は cost の 3pips
   param_overrides: {}   # 比較先が設定と違うパラメータで出されているルールがあれば、ここに書く（今は無し）
   news_calendar: false   # 既存PFは経済カレンダーの停止なしで出されている。再現では外す
+
+live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の risk をそのまま使う（ここに書かない）
+  mode: dry_run   # dry_run=空運転（発注しない。段階A）、demo=デモ口座に発注（段階B。T16でユーザーが切り替える）。実口座の値は無い
+  timeframe: H1   # MT5から取る足。4時間足・日足は手元でH1から作る（バックテストと同じ）
+  run:
+    delay_after_close_sec: 20   # 足が閉じてからこの秒数待って動かす（MT5に確定足が届くのを待つ）
+    recompute: full_history     # 毎回、履歴の最初から計算し直して最後の足の結果を使う
+    max_catchup_bars: 240       # 再開時に一度に足す足の上限（約2週間）。超えたら止めて通知する
+  history_dir: data/live        # ライブで足していく履歴（data/processed と同じ形式。Git対象外）
+  account:
+    require_demo: true          # 口座の種類が demo でなければ何もせず止まる。false にはできない
+    allowed_trade_modes: [demo]
+    min_balance_design: 3000000   # 設計の前提にした残高（円）。これ未満なら起動時に知らせる（止めはしない）
+  lot:
+    min_lot: 0.01
+    lot_step: 0.01
+    rounding: floor     # 刻みに切り捨て（リスクを0.3%より大きくしない）
+    below_min: skip     # 最小ロットに届かない取引は見送って記録する
+    risk_basis: balance   # ロットの計算に使う金額（MT5の残高）
+  order:   # 段階Bで使う（発注コードはT15）
+    magic: 10101
+    comment_prefix: I01
+    deviation_points: 30          # 成行の許容滑り（ポイント。3pips）
+    attach_sl_tp: true            # 損切り・利確は注文に付ける
+    sl_tp_from: fill_price        # 実際の約定価格から、シグナル時のATRで決めた幅
+    exit_signal: market_next_bar  # 決済シグナルは次の足の始まりに成行
+    retries: 3
+    retry_wait_sec: 5
+  stops:
+    basis: equity               # 日次・月次・最大DDの停止は有効証拠金（含み損益込み）で判定
+    max_dd_resume: manual       # 最大DDで全停止したら、ユーザーが見直すまで再開しない
+    kill_switch_file: STOP      # このファイルが作業フォルダにあれば新規発注しない（手動の停止スイッチ。T15）
+  calendar:
+    max_age_days: 7             # 経済カレンダーの最後の予定がこの日数より近くまでしか無ければ知らせる
+    on_stale: block_new         # 予定が切れているあいだは新規なし（案。更新の方法はT10で確かめる）
+  notify:
+    channel: discord
+    webhook_env: DISCORD_WEBHOOK_URL   # URLは .env から読む（設定ファイルやログに書かない）
+    heartbeat_hours: 24                # 動いている印を送る間隔
+    events: [signal, skip, order, stop, error, heartbeat, daily_summary]
+  log:
+    dir: logs/live
+    daily_summary: {tz: Asia/Tokyo, hour: 7}   # 日次のまとめを作る時刻（NY17時の区切りの後）
+  env:   # .env に入れる名前（値は .env.example にも書かない）
+    mt5_login: MT5_LOGIN
+    mt5_password: MT5_PASSWORD
+    mt5_server: MT5_SERVER
+    mt5_terminal_path: MT5_TERMINAL_PATH
+  stages:
+    dry_run_business_days: 5   # 段階Aの長さの目安
+    forward_months: 6          # デモ口座フォワード（docs/decisions.md）
+    interim_months: 3

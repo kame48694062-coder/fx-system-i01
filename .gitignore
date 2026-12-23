@@ -7,3 +7,5 @@ data/raw/*
 !data/raw/.gitkeep
 *.log
 *.egg-info/
+data/live/
+logs/
