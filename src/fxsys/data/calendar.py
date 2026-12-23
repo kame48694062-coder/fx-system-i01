@@ -4,6 +4,8 @@
 calendar.csv は UTF-16。time 列は「書き出した時点のサーバー時間のずれ」を全期間に当てた時刻で、
 今のファイルは年間を通して UTC+2（夏も+3にならない。足データの server_time とは違う）。
 ずれは config の data.calendar.utc_offset_hours に書き、発表時刻が決まっている指標（米雇用統計）で点検する。
+tools/mt5/I01_ExportCalendar.mq5 で書き出したファイルには utc_offset_h 列（書き出した時点のずれ）があり、あればそれを使う。
+ライブでは先の予定が要るので、calendar_coverage で「最後の予定が何日先まであるか」を見る（T10、docs/spec_mt5_reader.md）。
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from fxsys.data.bars import DataError
 
 RAW_COLUMNS = ["time", "country", "currency", "event", "importance"]
 COLUMNS = ["time", "source_time", "currency", "importance", "event"]
+OFFSET_COLUMN = "utc_offset_h"
 FILE = "calendar.parquet"
 MANIFEST = "calendar_manifest.json"
 
@@ -33,6 +36,11 @@ def read_calendar_csv(path: str | Path, utc_offset_hours: float, encoding: str =
     if missing:
         raise DataError(f"{path}: 列がない {missing}")
     source = pd.to_datetime(df["time"], format="%Y.%m.%d %H:%M")
+    if OFFSET_COLUMN in df.columns:   # 書き出しスクリプトが入れた、書き出した時点のずれ（全行同じ値）
+        offsets = df[OFFSET_COLUMN].dropna().unique()
+        if len(offsets) != 1:
+            raise DataError(f"{path}: {OFFSET_COLUMN} 列の値が1つに決まらない {sorted(offsets)[:5]}")
+        utc_offset_hours = float(offsets[0])
     out = pd.DataFrame(
         {
             "time": (source - pd.Timedelta(hours=utc_offset_hours)).dt.tz_localize("UTC").astype("datetime64[ns, UTC]"),
@@ -88,6 +96,20 @@ def run(src: str | Path, out_dir: str | Path, cfg: dict[str, Any]) -> dict[str, 
     }
     (out_dir / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
+
+
+def calendar_coverage(cal: pd.DataFrame, now_utc: pd.Timestamp, max_age_days: int,
+                      importance: list[str] | None = None) -> dict[str, Any]:
+    """カレンダーが今から何日先まであるか。days_ahead が max_age_days 未満なら stale（予定が切れている）。
+
+    importance を渡すと、その重要度の予定だけで数える（新規を止めるのは重要度が高の指標なので）。
+    """
+    rows = cal if importance is None else cal[cal["importance"].isin(importance)]
+    if rows.empty:
+        return {"last": None, "days_ahead": None, "stale": True}
+    last = rows["time"].max()
+    days_ahead = (last - pd.Timestamp(now_utc)) / pd.Timedelta(days=1)
+    return {"last": last, "days_ahead": float(days_ahead), "stale": bool(days_ahead < max_age_days)}
 
 
 def load_calendar(processed_dir: str | Path | None = None) -> pd.DataFrame:

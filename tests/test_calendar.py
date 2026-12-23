@@ -6,7 +6,7 @@ import pytest
 
 from fxsys.config import ROOT, load_config
 from fxsys.data.bars import DataError
-from fxsys.data.calendar import COLUMNS, MANIFEST, check_times, load_calendar, read_calendar_csv, run
+from fxsys.data.calendar import COLUMNS, MANIFEST, calendar_coverage, check_times, load_calendar, read_calendar_csv, run
 
 CFG = load_config()
 CHECK = CFG["data"]["calendar"]["check"]
@@ -77,3 +77,37 @@ def test_processed_calendar():
     assert len(boj) > 50 and boj.between(10, 14).all()
     ecb = cal[(cal["event"] == "ECB金利決定")]["time"].dt.tz_convert("Europe/Berlin").dt.strftime("%H:%M")
     assert len(ecb) > 50 and set(ecb) <= {"13:45", "14:15"}
+
+
+# --- T10: 書き出しスクリプトのずれの列と、先の予定がどこまであるか ---
+def test_offset_column_overrides_config(tmp_path):
+    # 夏に書き出したファイルは全行 UTC+3。utc_offset_h 列があれば、config の値（2）より優先する
+    p = tmp_path / "calendar.csv"
+    p.write_text(HEADER.strip() + ",utc_offset_h\n" + ",".join(nfp("2024.07.05 15:30")) + ",1,1,1,CALENDAR_IMPACT_NA,3\n"
+                 + ",".join(nfp("2024.01.05 16:30")) + ",,,,CALENDAR_IMPACT_NA,3\n", encoding="utf-16")
+    cal = read_calendar_csv(p, 2)
+    assert list(cal["time"]) == [pd.Timestamp("2024-01-05 13:30", tz="UTC"), pd.Timestamp("2024-07-05 12:30", tz="UTC")]
+    assert check_times(cal, CHECK) == 1.0
+    p.write_text(HEADER.strip() + ",utc_offset_h\n" + ",".join(nfp("2024.07.05 15:30")) + ",1,1,1,CALENDAR_IMPACT_NA,3\n"
+                 + ",".join(nfp("2024.01.05 16:30")) + ",1,1,1,CALENDAR_IMPACT_NA,2\n", encoding="utf-16")
+    with pytest.raises(DataError):
+        read_calendar_csv(p, 2)
+
+
+def test_calendar_coverage():
+    cal = pd.DataFrame({
+        "time": pd.to_datetime(["2026-12-15 02:00", "2026-12-30 13:30", "2027-01-20 00:00"], utc=True),
+        "importance": [HIGH, HIGH, "CALENDAR_IMPORTANCE_MODERATE"],
+    })
+    now = pd.Timestamp("2026-12-24 00:00", tz="UTC")
+    c = calendar_coverage(cal, now, 7)
+    assert c["last"] == pd.Timestamp("2027-01-20", tz="UTC") and c["days_ahead"] == 27.0 and not c["stale"]
+    c = calendar_coverage(cal, now, 7, importance=[HIGH])
+    assert round(c["days_ahead"], 2) == 6.56 and c["stale"]
+    assert calendar_coverage(cal.iloc[:0], now, 7)["stale"]
+
+
+def test_current_calendar_has_no_future_events():
+    """今の calendar.csv は書き出した日（2026-12-15）までしか無い。ライブの前に更新が要る（docs/spec_mt5_reader.md 4章）。"""
+    c = calendar_coverage(load_calendar(), pd.Timestamp("2026-12-24", tz="UTC"), CFG["live"]["calendar"]["max_age_days"])
+    assert c["stale"] and c["days_ahead"] < 0
