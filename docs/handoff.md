@@ -40,13 +40,19 @@
   - 統合スプレッドシートは、ユーザーの了承（2026-12-23）を得て書き換えた: 統合候補タブ I-01 の行の 直近検証の勝率 48.1%→43.9%、直近検証のPF 1.50→1.45、数値の出所。更新ログに1行。採点の列（点数と総合点）は変えていない（検討用プロジェクトの定期レビューが管理）
   - P2はまだ始めていない。`src/fxsys/execution/` は空で、MT5につなぐ部分（確定足の取得、発注と照合、見送った取引の仮想ポジション、最小ロットの丸め、ライブ残高での停止、Discord通知、日次ログ、SPRT）は未実装。docs/spec_I-01.md 7章のタスク一覧はT8までなので、P2のタスク一覧（T9以降）をユーザーと決めてから進める。P2のタスク一覧（T9〜T17）と試運転までの計画は docs/spec_P2.md と docs/spec_I-01.md 8章（2026-12-23 ユーザー了承）。まず発注をしない空運転（段階A）、その後にデモ口座への発注（段階B）。デモ口座はユーザーが準備済み
   - T15（発注と照合）はMT5発注コードなので、AIはマージしない。PCでの作業（T10の読み取り確認、T14の起動、T15の発注確認）はユーザーの操作か了承が要る
-- T9（ライブの仕様と設定）完了（2026-12-23）。**次は T10（MT5の入口（読み取りだけ）と偽のMT5、履歴への足の追加、経済カレンダーの更新方法の確認）**
+- T9（ライブの仕様と設定）完了（2026-12-23）
   - 仕様は docs/spec_live.md。設定は config/i01.yaml の `live`、読み込みと点検は `fxsys.execution.settings.LiveSettings.from_config(cfg)`。モードは dry_run（空運転、今の値）と demo だけで、実口座の値や、切り上げ・デモ以外の口座を許す値は読み込みで止まる。リスクの値は config の `risk` をそのまま使う
   - 秘密は PC の `.env`（名前は .env.example）。`load_secrets(settings, env_file)` で読む。ライブの履歴は data/live/、ログは logs/live/（どちらもGit対象外）
-  - 2026-12-23 ユーザー決定（docs/decisions.md）: 残高の大きいデモ口座（300万円以上）を新しく開き、リスク0.3%のまま発注する（今の口座は残高 約8,000円で、全取引が最小ロットに届かない）。PC側の作業はできるだけ Claude Code で行う（承認済みフォルダ `D:\FX I-01`、`D:\自動売買専用MT5`）。calendar.csv はMT5からスクリプトで書き出したもの（T10で更新の方法を確かめる）
-  - まだ決まっていないこと（docs/spec_live.md 7章）: 新しいデモ口座が開けたか・残高・通貨（T12・T15の前に確認）、PCの電源（T14まで）、Discord のURL（T13まで。PCの .env に入れてもらう）。発注まわりの細部（約定価格から損切り幅を取る、予定が切れたら新規なし など）は案のまま設定してあり、T15のレビューまでに変えられる
+  - 2026-12-23 ユーザー決定・回答（docs/decisions.md）: デモ口座はスタンダード口座・円建て・残高500万円にできた（リスク0.3%のまま発注）。PCは24時間つけておける。PC側の作業はできるだけ Claude Code で行う（承認済みフォルダ `D:\FX I-01`、`D:\自動売買専用MT5`）。Discord のURLは、T13でPCの .env への入れ方を案内してから入れてもらう（チャットには送らない）
+  - 発注まわりの細部（約定価格から損切り幅を取る、予定が切れたら新規なし など）は案のまま設定してあり、T15のレビューまでに変えられる（docs/spec_live.md 7章）
+- T10（MT5の入口（読み取りだけ）と偽のMT5、履歴への足の追加、経済カレンダーの更新方法の確認）完了（2026-12-24）。**次は T11（毎時の判定。空運転の中身）**
+  - 仕様と確かめたことは docs/spec_mt5_reader.md。入口は `fxsys.execution.mt5_reader`（`MT5Reader` の形、本物の `RealMT5`、`ensure_demo`、時刻の変換）、偽のMT5は `fxsys.execution.fake_mt5.FakeMT5`、履歴は `fxsys.execution.history`（`init_history` で data/processed から作り、`update_history(reader, settings, cfg, now_utc)` で確定足を足す）。発注の関数は無い（テストで確かめている）
+  - 履歴の決まり: 足すのは確定足だけ、履歴にある足は書き換えない（最後の2日ぶんを取り直して値が違えば止まる）、欠落は補完せず一覧で返す、一度に240本を超えたら止まる、1ペアでも止まれば全ペア保存しない
+  - T11でやること: `run_rule`・`load_context` の読み込み先を data/live の履歴に向ける（H4・D1 は保存していないので、H1から作るか `rule_bars` を確かめる）。要確認の欠落（足がまだ届いていない）があるあいだは判定を進めずにやり直す
+  - **PCでの確認が残っている**（ユーザーの操作か了承が要る）: `D:\FX I-01` で `python -m fxsys.execution.check_read --out logs/live/check_read.txt` を1回動かす（読み取りだけ。docs/spec_mt5_reader.md 5章）。見る点は、MT5から直接取った足が今の足と同じか、GBPUSD のH1が最新まで取れるか（fx-strategy-data の GBPUSD_H1.csv は毎回約2日遅れている）、残高・通貨・tick_value
+  - **経済カレンダー**: MetaTrader5 の Python パッケージではカレンダーが読めず、MT5の中で動くスクリプトでの書き出しが要る。今の calendar.csv には先の予定が無い（2026-12-15 まで）ので、段階A（T14）の前に更新の仕組みが要る。案のスクリプト `tools/mt5/I01_ExportCalendar.mq5` はPCでのコンパイルと実行が未確認。元の書き出しスクリプトがPCに残っていればそちらを使うほうが確実（ユーザーに確認中）。Python 側は `utc_offset_h` 列の読み取りと `calendar_coverage`（先の予定がどこまであるか）を足した
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）
