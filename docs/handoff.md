@@ -50,7 +50,7 @@
   - 履歴の決まり: 足すのは確定足だけ、履歴にある足は書き換えない（最後の2日ぶんを取り直して値が違えば止まる）、欠落は補完せず一覧で返す、一度に240本を超えたら止まる、1ペアでも止まれば全ペア保存しない
   - T11でやること: `run_rule`・`load_context` の読み込み先を data/live の履歴に向ける（H4・D1 は保存していないので、H1から作るか `rule_bars` を確かめる）。要確認の欠落（足がまだ届いていない）があるあいだは判定を進めずにやり直す
   - **PCでの確認が残っている**（ユーザーの操作か了承が要る）: `D:\FX I-01` で `python -m fxsys.execution.check_read --out logs/live/check_read.txt` を1回動かす（読み取りだけ。docs/spec_mt5_reader.md 5章）。見る点は、MT5から直接取った足が今の足と同じか、GBPUSD のH1が最新まで取れるか（fx-strategy-data の GBPUSD_H1.csv は毎回約2日遅れている）、残高・通貨・tick_value
-  - **経済カレンダー**: MetaTrader5 の Python パッケージではカレンダーが読めず、MT5の中で動くスクリプトでの書き出しが要る。今の calendar.csv には先の予定が無い（2026-12-15 まで）ので、段階A（T14）の前に更新の仕組みが要る。案のスクリプト `tools/mt5/I01_ExportCalendar.mq5` はPCでのコンパイルと実行が未確認。元の書き出しスクリプトがPCに残っていればそちらを使うほうが確実（ユーザーに確認中）。Python 側は `utc_offset_h` 列の読み取りと `calendar_coverage`（先の予定がどこまであるか）を足した
+  - **経済カレンダー**: MetaTrader5 の Python パッケージではカレンダーが読めず、MT5の中で動くスクリプトでの書き出しが要る。今の calendar.csv には先の予定が無い（2026-12-15 まで）ので、段階A（T14）の前に更新の仕組みが要る。元の書き出しスクリプト（FXD_ExportCalendar.mq5）は 2026-12-24 にユーザーが共有した。終わりが実行した時刻なので、そのままでは先の予定が出ない。`tools/mt5/I01_ExportCalendar.mq5` は元のスクリプトを土台に、先の予定（60日先まで）・ずれの列・置き換え保存だけを足したもので、PCでのコンパイルと実行は未確認。2026-12-24 ユーザー了承: PCでの作業（読み取りの確認を1回動かす、カレンダーの書き出しの確認）をしてよい。Python 側は `utc_offset_h` 列の読み取りと `calendar_coverage`（先の予定がどこまであるか）を足した
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
