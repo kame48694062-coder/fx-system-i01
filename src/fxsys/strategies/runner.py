@@ -1,8 +1,9 @@
 """ルールを設定どおりに動かして取引一覧を作る（T5）。バックテストとライブで同じシグナル関数を使う。"""
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
+import numpy as np
 import pandas as pd
 
 from fxsys.backtest.costs import CostModel
@@ -92,8 +93,14 @@ def run_rule(
     processed_dir: str | None = None,
     filter_set: str | None = None,
     filter_apply: str | None = None,
+    bars: pd.DataFrame | None = None,
+    forming: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame:
     """1ルールを全期間で動かした取引一覧。rule と pair の列を足して返す。
+
+    bars を渡すと、その足（確定足だけ）で動かす（ライブ。docs/spec_hourly.md）。forming は、今動いている足の
+    time・server_time・open。渡すと、シグナルを確定足だけで作ったあとに、始値だけの足として最後に足す
+    （最後の確定足のシグナルと決済が、その始値で約定する。高値・安値・終値は使わない）。
 
     filter_set は条件の組の名前（config の filters.sets。no_session_3 など）。None なら環境フィルターなし。
     止め方 filter_apply（None なら config の filters.apply）:
@@ -104,9 +111,12 @@ def run_rule(
     取引一覧には、シグナルが出た足の環境タグと条件の真偽（env_ で始まる列）を付ける。
     """
     params = cfg["rules"][rule_id]
-    bars = rule_bars(params, cfg["strategy_common"], processed_dir)
+    if bars is None:
+        bars = rule_bars(params, cfg["strategy_common"], processed_dir)
     ctx = load_context(cfg, processed_dir) if ctx is None else ctx
     signals = rule_signals(rule_id, cfg, bars, ctx)
+    if forming is not None:
+        bars, signals = add_forming_bar(bars, signals, forming)
     blocks = rule_blocks(rule_id, cfg, bars, signals, ctx)
     conditions = filter_conditions(filter_set, cfg) if filter_set is not None else []
     apply = cfg["filters"]["apply"] if filter_apply is None else filter_apply
@@ -129,6 +139,31 @@ def run_rule(
     if apply == "shadow" and conditions:
         trades = trades[~skipped(trades, conditions)].reset_index(drop=True)
     return trades
+
+
+def add_forming_bar(
+    bars: pd.DataFrame, signals: pd.DataFrame, forming: Mapping[str, Any]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """確定足とそのシグナルの最後に、今動いている足を「始値だけの足」として足す。
+
+    足した行は 高値＝安値＝終値＝始値 で、シグナルは無し。この足では損切り・利確は起きず、
+    前の足で決まったエントリーと決済だけが始値で約定する。
+    """
+    t = pd.Timestamp(forming["time"])
+    if len(bars) and t <= bars["time"].iloc[-1]:
+        raise ValueError(f"動いている足 {t} が、最後の確定足 {bars['time'].iloc[-1]} より後でない")
+    price = float(forming["open"])
+    row = {"time": t, "server_time": pd.Timestamp(forming["server_time"]),
+           "open": price, "high": price, "low": price, "close": price}
+    ext_bars = pd.concat([bars[BAR_COLUMNS], pd.DataFrame([row])[BAR_COLUMNS]], ignore_index=True)
+    ext_bars["time"] = ext_bars["time"].astype(bars["time"].dtype)
+    ext_bars["server_time"] = ext_bars["server_time"].astype(bars["server_time"].dtype)
+    quiet = {c: (0 if c == "entry" else False if c in ("exit_long", "exit_short") else np.nan) for c in signals.columns}
+    ext_sig = pd.concat([signals, pd.DataFrame([quiet])], ignore_index=True)
+    ext_sig["entry"] = ext_sig["entry"].astype(signals["entry"].dtype)
+    for c in ("exit_long", "exit_short"):
+        ext_sig[c] = ext_sig[c].astype(bool)
+    return ext_bars, ext_sig
 
 
 def skipped(trades: pd.DataFrame, conditions: list[str]) -> pd.Series:

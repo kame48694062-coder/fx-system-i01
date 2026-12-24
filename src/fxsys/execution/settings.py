@@ -53,6 +53,8 @@ class LiveSettings:
     delay_after_close_sec: int
     recompute: str
     max_catchup_bars: int
+    data_retries: int
+    data_retry_wait_sec: float
     history_dir: str
     require_demo: bool
     allowed_trade_modes: tuple[str, ...]
@@ -92,6 +94,8 @@ class LiveSettings:
         _require(lv["run"]["recompute"] == "full_history", "live.run.recompute は full_history のみ")
         _require(lv["run"]["delay_after_close_sec"] >= 0 and lv["run"]["max_catchup_bars"] > 0,
                  "live.run の値が不正")
+        _require(lv["run"]["data_retries"] >= 0 and lv["run"]["data_retry_wait_sec"] >= 0,
+                 "live.run の data_retries・data_retry_wait_sec が不正")
         lot = LotRules(**lv["lot"])
         _require(0 < lot.lot_step <= lot.min_lot, "live.lot の min_lot・lot_step が不正")
         _require(lot.rounding == "floor", "live.lot.rounding は floor のみ（リスクを設定より大きくしない）")
@@ -115,7 +119,9 @@ class LiveSettings:
         return cls(
             mode=lv["mode"], timeframe=lv["timeframe"], symbols=symbols, trade_symbols=trade_symbols,
             delay_after_close_sec=int(lv["run"]["delay_after_close_sec"]), recompute=lv["run"]["recompute"],
-            max_catchup_bars=int(lv["run"]["max_catchup_bars"]), history_dir=lv["history_dir"],
+            max_catchup_bars=int(lv["run"]["max_catchup_bars"]),
+            data_retries=int(lv["run"]["data_retries"]),
+            data_retry_wait_sec=float(lv["run"]["data_retry_wait_sec"]), history_dir=lv["history_dir"],
             require_demo=True, allowed_trade_modes=(DEMO_TRADE_MODE,),
             min_balance_design=float(acc["min_balance_design"]), lot=lot, order=order,
             stop_basis=st["basis"], max_dd_resume=st["max_dd_resume"], kill_switch_file=st["kill_switch_file"],
