@@ -17,8 +17,8 @@ from fxsys.data.ingest import load_bars
 from fxsys.filters.env import filter_conditions
 from fxsys.reports.metrics import acceptance_rows, performance, yearly
 from fxsys.reports.reproduce import PERIOD_LABEL, TABLE_BEGIN, TABLE_END, split_period
-from fxsys.risk.portfolio import SKIP_REASONS, RiskLimits, run_portfolio
-from fxsys.strategies.runner import load_context, run_rule, skipped
+from fxsys.risk.portfolio import SKIP_REASONS, RiskLimits, exit_known_time, run_portfolio
+from fxsys.strategies.runner import TF_HOURS, load_context, run_rule, skipped
 
 DOC = "report_T7.md"
 SPREADS = {"judge": "3pips", "ref": "2pips"}
@@ -65,8 +65,13 @@ MODE_LABEL = {"off": "上限・停止なし", "main": "上限＋日次・月次�
 def evaluate(trades: pd.DataFrame, cfg: dict[str, Any], start: pd.Timestamp, end: pd.Timestamp, mode: str = "main") -> dict[str, Any]:
     """取引一覧を口座のリスク管理に通し、成績・年別・見送りの内訳を返す。残高1から始める。"""
     enforce, halt = MODES[mode]
-    port = run_portfolio(trades, RiskLimits.from_config(cfg), enforce=enforce, halt=halt)
+    # 口座の計算には「決済が分かった時刻」を渡す（backtest.portfolio_exit_known。docs/spec_walkforward.md）
+    tf_hours = trades["rule"].map(lambda r: TF_HOURS[cfg["rules"][r]["tf"]])
+    known = trades.assign(exit_time_fill=trades["exit_time"],
+                          exit_time=exit_known_time(trades, tf_hours, cfg["backtest"]["portfolio_exit_known"]))
+    port = run_portfolio(known, RiskLimits.from_config(cfg), enforce=enforce, halt=halt)
     perf = performance(port, start.tz_localize(None).normalize(), end.tz_localize(None).normalize(), cfg["report"]["trading_days_per_year"])
+    port["exit_time"] = port.pop("exit_time_fill")   # 表に出す決済時刻は、約定シミュレータの値に戻す
     skips = port.loc[~port["taken"], "skip_reason"].value_counts().to_dict()
     return {"perf": perf, "yearly": yearly(port), "skips": skips, "candidates": len(port), "halt": port.attrs["halt_time"], "port": port}
 

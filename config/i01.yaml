@@ -94,6 +94,7 @@ report:   # 年別レポート（T7）
 
 backtest:
   risk_day_boundary: {tz: America/New_York, hour: 17}   # 日次・月次の損失を数える日の区切り（NY17時＝サーバー日付の変わり目）。docs/spec_walkforward.md
+  portfolio_exit_known: bar_close   # 口座のリスク管理に渡す決済時刻。bar_close=損切り・利確は届いた足が閉じた時刻（ライブと同じ。2026-12-24〜）、bar_start=届いた足の始まり（それまでの数え方。比較用）
   entry_on_exit_bar: false   # 損切り・利確で決済した足と、決済を決めた足のエントリーシグナルは使わない（元の検証と同じ）
 
 strategy_common:   # ルール共通（T5）。元の検証コード engine.py と同じ決まり。docs/spec_rules.md
