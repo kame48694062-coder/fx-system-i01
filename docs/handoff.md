@@ -52,7 +52,7 @@
   - **PCでの確認が残っている**（ユーザーの操作か了承が要る）: `D:\FX I-01` で `python -m fxsys.execution.check_read --out logs/live/check_read.txt` を1回動かす（読み取りだけ。docs/spec_mt5_reader.md 5章）。見る点は、MT5から直接取った足が今の足と同じか、GBPUSD のH1が最新まで取れるか（fx-strategy-data の GBPUSD_H1.csv は毎回約2日遅れている）、残高・通貨・tick_value
   - **経済カレンダー**: MetaTrader5 の Python パッケージではカレンダーが読めず、MT5の中で動くスクリプトでの書き出しが要る。今の calendar.csv には先の予定が無い（2026-12-15 まで）ので、段階A（T14）の前に更新の仕組みが要る。元の書き出しスクリプト（FXD_ExportCalendar.mq5）は 2026-12-24 にユーザーが共有した。終わりが実行した時刻なので、そのままでは先の予定が出ない。`tools/mt5/I01_ExportCalendar.mq5` は元のスクリプトを土台に、先の予定（60日先まで）・ずれの列・置き換え保存だけを足したもので、PCでのコンパイルと実行は未確認。2026-12-24 ユーザー了承: PCでの作業（読み取りの確認を1回動かす、カレンダーの書き出しの確認）をしてよい。Python 側は `utc_offset_h` 列の読み取りと `calendar_coverage`（先の予定がどこまであるか）を足した
   - **PCでの確認の結果（2026-12-24、docs/spec_mt5_reader.md 4章・5章）**: 読み取りは正しくできた（demo・JPY・残高500万円）。GBPUSD のH1の遅れは sync_mt5.py 側の原因で、元データは直した（fx-strategy-data 35f205a）。data/processed の作り直しは未（T14の前に、結果の表と一緒に）。カレンダーのスクリプトは、米国が一度に取れなかったので1年ずつ取る形に直し、PCで実行して 2027-02-19 までの予定が入ることを確かめた。書き出し先は D: のMT5のデータフォルダの MQL5\Files\calendar.csv。毎日の更新（MT5のサービス）と読む場所はT14で入れる。ライブの読み取りには「最後の足が今の足まで届いたか」の確認が要る
-- T11（毎時の判定。空運転の中身）完了（2026-12-24）。**次は T12（ロット計算、最小ロットの切り捨て、有効証拠金での停止）**
+- T11（毎時の判定。空運転の中身）完了（2026-12-24）
   - 仕様と確かめたことは docs/spec_hourly.md。台帳は `fxsys.execution.ledger.build_ledger(h1, cfg, calendar, asof, forming)`、毎時の判定は `fxsys.execution.hourly.run_hourly`（1回）と `run_hourly_with_retry`（足がそろうまで取り直す）。発注はしない
   - 過去の足を1本ずつ与えた確認は `python -m fxsys.execution.replay --start … --end …`。毎時の台帳が、バックテストの「その時点で分かっていた形」と一致する（テストは平日27時間と週末をまたぐ75時間）
   - 先読みをしない決まり: 確定したH1だけ、4時間足は閉じたものだけ、今動いている足は始値だけ。損切り・利確は届いた足が閉じてから決済済みにする
@@ -60,8 +60,14 @@
   - **口座のリスク管理の決済時刻**: ライブの台帳は、損切り・利確を「届いた足が閉じた時刻」に決済したものとして上限・停止を数える（`effective_exit_time`）。2026-12-24 に、T7のレポートと検証レポートも同じ数え方で作り直した（`backtest.portfolio_exit_known: bar_close`。`bar_start` で元の数え方に戻せる）。検証期間の値（PF 1.45、勝率 43.9%、214回）と7項目の判定は同じで、全期間の最大DDが 12.6%→12.8%、検証PF÷学習PF が 1.29→1.31、全期間のPFが 1.24→1.23。変更前と変更後の表は docs/report_T7.md の最初。作り直しは調整役のAIの判断で進めたもので、ユーザーの決定ではない（元に戻せる）。統合候補タブの「数値の出所」の最大DDは、ユーザーの了承（2026-12-24）を得て 12.6%→12.8% に書き換えた（この1か所だけ）。上の T7 の項にある 12.6% などは作り直す前の値
   - 経済カレンダーの予定が切れているあいだは、新規に `blocked=calendar_stale` が付く（今の calendar.csv は 2026-12-15 まで）。T14の前に更新が要る
   - T12でやること: MT5の残高と銘柄の情報からロットを出す（台帳の `sl_pips` を使う）、最小ロットの切り捨て、有効証拠金での日次・月次・最大DDの停止。T15に残したこと（入らなかった取引を覚える仕組み、4時間足ルールの損切りの時間差）は docs/spec_hourly.md 7章
+- T12（ロット計算、最小ロットの切り捨て、有効証拠金での停止）完了（2026-12-25）。**次は T13（Discord 通知と日次の記録）**
+  - 仕様と確かめたことは docs/spec_lot_stops.md。ロットは `fxsys.execution.sizing.calc_lot`、停止は `fxsys.execution.stops.update_stops`、毎時の判定への組み込みは `fxsys.execution.hourly.size_and_block`。発注はしない
+  - ロット = MT5の残高 × 0.3% ÷（損切り幅 × 1ロットの1pipの金額）を 0.01 の刻みに切り捨て。1pipの金額はMT5の tick_value から出す（USDJPY・EURJPY は1ロットで1,000円）。最小ロットに届かなければ見送る（`below_min_lot`）。残高500万円なら、過去の665回でロットは 0.04〜1.64、最小ロット未満は0回
+  - 停止は有効証拠金（含み損益込み）で毎時判定する: 日次−3%（`live_daily_stop`）、月次−6%（`live_monthly_stop`）、最高値から−15%で全停止（`live_dd_halt`。手で解くまで戻らない）。区切りはNY17時。状態は data/live/risk_state.json。止めるのは新規だけ
+  - 毎時の actions に `lot`・`risk_money` が付き、ライブだけの理由で入らない新規は `blocked` に理由が付く（予定切れ → 停止 → 最小ロット未満の順）。台帳は変えていない（バックテストと同じ取引のまま）
+  - T13でやること: Discord の通知（シグナル、見送り、停止、エラー、動いている印、日次のまとめ）と日次の記録。**ユーザーに、PCの .env への Discord のURLの入れ方を最初から案内する**（サーバー作成とウェブフックURLの取得から。URLはチャットに送らせない。docs/spec_live.md 7章）。T14・T15に残したことは docs/spec_lot_stops.md 6章
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）
