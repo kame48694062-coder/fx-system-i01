@@ -61,6 +61,27 @@ def risk_day(times: pd.Series, limits: RiskLimits) -> pd.Series:
     return pd.Series(shifted.normalize(), index=times.index)
 
 
+EXIT_KNOWN = ("bar_close", "bar_start")
+INTRABAR_REASONS = ("sl", "tp")   # 足の途中で約定する決済（simulator の EXIT_SL・EXIT_TP）
+
+
+def exit_known_time(trades: pd.DataFrame, tf_hours: pd.Series, mode: str = "bar_close") -> pd.Series:
+    """決済が分かった時刻（口座の計算に渡す決済時刻）。
+
+    約定シミュレータの exit_time は、損切り・利確でも「届いた足の始まり」。そのまま使うと、その足の途中に
+    入る別の取引から見て、まだ起きていない決済が済んだものとして数えられる。bar_close は、損切り・利確を
+    届いた足が閉じた時刻（exit_time ＋ 足の長さ）にする。決済シグナル・時間切れは次の足の始まりで約定する
+    ので、そのまま。bar_start は 2026-12-24 までの数え方（exit_time のまま。比較用）。
+    """
+    if mode not in EXIT_KNOWN:
+        raise ValueError(f"backtest.portfolio_exit_known が不明 {mode!r}")
+    out = trades["exit_time"].copy()
+    if mode == "bar_close":
+        intrabar = trades["exit_reason"].isin(INTRABAR_REASONS)
+        out[intrabar] = trades.loc[intrabar, "exit_time"] + pd.to_timedelta(tf_hours[intrabar], unit="h")
+    return out
+
+
 def run_portfolio(trades: pd.DataFrame, limits: RiskLimits, enforce: bool = True, halt: bool = True) -> pd.DataFrame:
     """取引一覧に、口座として取ったか（taken）と金額の損益を付けて返す（entry_time の順）。
 

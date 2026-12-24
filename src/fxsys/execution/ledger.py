@@ -20,7 +20,7 @@ from fxsys.backtest.costs import CostModel
 from fxsys.backtest.simulator import EXIT_END, EXIT_SIGNAL, EXIT_SL, EXIT_TIME, EXIT_TP
 from fxsys.features.env_tags import build_env_tags
 from fxsys.filters.env import filter_conditions
-from fxsys.risk.portfolio import RiskLimits, run_portfolio
+from fxsys.risk.portfolio import RiskLimits, exit_known_time, run_portfolio
 from fxsys.strategies.base import BAR_COLUMNS, resample_utc
 from fxsys.strategies.runner import TF_HOURS, run_rule
 
@@ -54,10 +54,7 @@ def effective_exit_time(trades: pd.DataFrame) -> pd.Series:
     渡すと、その足の途中に入る別の取引が「もう決済が済んだ」ものとして数えられる。ライブではその時点で
     まだ分からないので、足が閉じた時刻にそろえる。
     """
-    tf = pd.to_timedelta(trades["tf_hours"], unit="h")
-    out = trades["exit_time"].copy()
-    intrabar = trades["exit_reason"].isin([EXIT_SL, EXIT_TP])
-    out[intrabar] = trades.loc[intrabar, "exit_time"] + tf[intrabar]
+    out = exit_known_time(trades, trades["tf_hours"], "bar_close")
     still_open = trades["exit_reason"] == EXIT_END
     out[still_open] = trades.loc[still_open, "entry_time"] + FAR
     return out
