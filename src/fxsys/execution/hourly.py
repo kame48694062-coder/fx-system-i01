@@ -1,7 +1,8 @@
 """毎時の判定（T11。空運転の中身）。決まりは docs/spec_hourly.md。発注はしない。
 
 1回の流れ: 口座がデモか確かめる → MT5の確定足を履歴に足す → 足がそろっているか確かめる →
-全履歴を計算し直して台帳を作る → この時刻にすること（新規・決済・見送り）とあるべきポジションを出す → ログに書く。
+全履歴を計算し直して台帳を作る → この時刻にすること（新規・決済・見送り）とあるべきポジションを出す →
+新規にロットを付け、有効証拠金での停止・最小ロット未満の新規を外す（T12。docs/spec_lot_stops.md）→ ログに書く。
 足がまだ届いていないときは判定を進めず、status=retry を返す（run_hourly_with_retry が待って取り直す）。
 """
 from __future__ import annotations
@@ -25,8 +26,11 @@ from fxsys.execution.ledger import (
     Forming,
     build_ledger,
 )
-from fxsys.execution.mt5_reader import MT5Reader, ensure_demo, server_to_utc
+from fxsys.execution.mt5_reader import AccountInfo, MT5Reader, ensure_demo, server_to_utc
 from fxsys.execution.settings import LiveSettings
+from fxsys.execution.sizing import account_basis, calc_lot
+from fxsys.execution.stops import StopStatus, update_stops
+from fxsys.risk.portfolio import RiskLimits
 
 STATUS_OK = "ok"
 STATUS_RETRY = "retry"
@@ -34,6 +38,7 @@ BLOCK_CALENDAR = "calendar_stale"
 LOG_NAME = "hourly_{month}.jsonl"
 ACTION_COLUMNS = ["event", "rule", "pair", "side", "signal_time", "entry_time", "entry_price", "sl_pips",
                   "sl_price", "tp_price", "exit_reason", "exit_price", "pnl_pips", "taken", "skip_reason", "blocked"]
+LOT_COLUMNS = ["lot", "risk_money"]   # size_and_block が actions に足す列（T12）
 POSITION_COLUMNS = ["rule", "pair", "side", "signal_time", "entry_time", "entry_price", "sl_price", "tp_price",
                     "sl_pips", "taken", "skip_reason"]
 
@@ -52,6 +57,8 @@ class HourlyResult:
     actions: pd.DataFrame | None = field(default=None, repr=False)     # この時刻にすること・分かったこと
     positions: pd.DataFrame | None = field(default=None, repr=False)   # あるべきポジション（見送った仮想の取引を含む）
     attempts: int = 1
+    account: dict[str, Any] = field(default_factory=dict)   # 通貨、残高、有効証拠金、設計の前提の残高を下回るか
+    stops: dict[str, Any] = field(default_factory=dict)     # 有効証拠金での停止の判定（T12）
 
     def to_record(self) -> dict[str, Any]:
         """ログの1行（JSON）にする中身。"""
@@ -61,6 +68,7 @@ class HourlyResult:
             "bars": {s: {"added": r.added, "last": _iso(r.last), "missing_h1": r.missing_h1,
                          "unknown_gaps": r.unknown_gaps} for s, r in self.appended.items()},
             "calendar": {k: (_iso(v) if isinstance(v, pd.Timestamp) else v) for k, v in self.calendar.items()},
+            "account": self.account, "stops": self.stops,
         }
         if self.status == STATUS_OK:
             rec["actions"] = _rows(self.actions)
@@ -127,6 +135,43 @@ def split_actions(ledger: pd.DataFrame, block_new: str = "") -> tuple[pd.DataFra
     return actions[ACTION_COLUMNS].reset_index(drop=True), positions[POSITION_COLUMNS].reset_index(drop=True)
 
 
+def size_and_block(
+    actions: pd.DataFrame,
+    positions: pd.DataFrame,
+    reader: MT5Reader,
+    account: AccountInfo,
+    settings: LiveSettings,
+    cfg: Mapping[str, Any],
+    stop_reason: str = "",
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """この時刻の新規（口座で取るもの）にロットを付け、ライブだけの理由で入らないものに blocked を付ける（T12）。
+
+    - lot・risk_money: MT5の残高と銘柄の情報から出したロットと、損切りに届いたときの損失（口座の通貨）
+    - blocked: すでに理由があればそのまま。無ければ、有効証拠金での停止（stop_reason）、最小ロット未満の順に付ける
+    blocked が付いた取引は、あるべきポジションから外す（台帳には残り、仮想の取引として決済まで追われる）。
+    """
+    actions = actions.copy()
+    actions["lot"] = float("nan")
+    actions["risk_money"] = float("nan")
+    basis = account_basis(account, settings.lot)
+    risk = float(settings.risk["risk_per_trade"])
+    newly_blocked = set()
+    for i in actions.index[(actions["event"] == EVENT_ENTER) & actions["taken"]]:
+        pair = actions.at[i, "pair"]
+        res = calc_lot(basis, risk, float(actions.at[i, "sl_pips"]), reader.symbol(pair),
+                       float(cfg["pip_size"][pair]), settings.lot)
+        actions.at[i, "lot"], actions.at[i, "risk_money"] = res.lot, res.risk_money
+        if actions.at[i, "blocked"] == "":
+            actions.at[i, "blocked"] = stop_reason or res.skip_reason
+            if actions.at[i, "blocked"]:
+                newly_blocked.add((actions.at[i, "rule"], actions.at[i, "signal_time"]))
+    if newly_blocked:
+        keep = pd.Series([(r, t) not in newly_blocked for r, t in zip(positions["rule"], positions["signal_time"])],
+                         index=positions.index, dtype=bool)
+        positions = positions.loc[keep].reset_index(drop=True)
+    return actions, positions
+
+
 def run_hourly(
     reader: MT5Reader,
     settings: LiveSettings,
@@ -144,7 +189,8 @@ def run_hourly(
     now_utc = pd.Timestamp(now_utc)
     if now_utc.tzinfo is None:
         raise ValueError("now_utc はタイムゾーン付き（UTC）で渡す")
-    ensure_demo(reader.account(), settings.allowed_trade_modes)
+    account = reader.account()
+    ensure_demo(account, settings.allowed_trade_modes)
     history_dir = Path(history_dir) if history_dir is not None else ROOT / settings.history_dir
     asof = now_utc.floor("h")
     if calendar is None and cfg["filters"]["news_calendar"]:
@@ -157,6 +203,11 @@ def run_hourly(
     if calendar is not None:
         result.calendar = calendar_coverage(calendar, now_utc, settings.calendar_max_age_days,
                                             list(cfg["filters"]["news_importance"]))
+    result.account = {"currency": account.currency, "balance": account.balance, "equity": account.equity,
+                      "below_design": bool(account.balance < settings.min_balance_design)}
+    stops: StopStatus = update_stops(history_dir, account, now_utc, RiskLimits.from_config(dict(cfg)),
+                                     settings.stop_basis)
+    result.stops = stops.to_record()
     result.reason = not_ready(appended, forming)
     if result.reason:
         result.status = STATUS_RETRY
@@ -164,7 +215,9 @@ def run_hourly(
         h1 = {s: load_history(history_dir, s) for s in settings.symbols}
         result.ledger = build_ledger(h1, cfg, calendar, asof, forming)
         stale = bool(result.calendar.get("stale", False)) and settings.calendar_on_stale == "block_new"
-        result.actions, result.positions = split_actions(result.ledger, BLOCK_CALENDAR if stale else "")
+        actions, positions = split_actions(result.ledger, BLOCK_CALENDAR if stale else "")
+        result.actions, result.positions = size_and_block(actions, positions, reader, account, settings, cfg,
+                                                          stops.block_reason)
     if write_log:
         append_log(result, Path(log_dir) if log_dir is not None else ROOT / settings.log_dir)
     return result
@@ -207,13 +260,16 @@ def append_log(result: HourlyResult, log_dir: Path) -> Path:
 def describe(result: HourlyResult) -> list[str]:
     """人が読む形の要約（通知の文面はT13で作る）。"""
     lines = [f"{result.asof:%Y-%m-%d %H:%M} UTC  {result.status}  市場={'開' if result.market_open else '閉'}"]
+    if result.stops.get("block"):
+        lines.append(f"  有効証拠金での停止: {result.stops['block']}（日 {result.stops['day_change']:+.2%}、"
+                     f"月 {result.stops['month_change']:+.2%}、最高値から −{result.stops['drawdown']:.2%}）")
     if result.status != STATUS_OK:
         return lines + [f"  判定を進めない: {result.reason}"]
     label = {EVENT_ENTER: "新規", EVENT_EXIT: "決済", EVENT_STOPPED: "損切り・利確"}
     for a in result.actions.itertuples():
         side = "買い" if a.side > 0 else "売り"
         if a.event == EVENT_ENTER:
-            what = "入る" if a.taken and not a.blocked else f"見送り（{a.blocked or a.skip_reason}）"
+            what = f"入る {a.lot:.2f}ロット" if a.taken and not a.blocked else f"見送り（{a.blocked or a.skip_reason}）"
             lines.append(f"  {label[a.event]} {a.rule} {a.pair} {side} 損切り幅 {a.sl_pips:.1f}pips → {what}")
         else:
             kind = "口座" if a.taken else "仮想"
