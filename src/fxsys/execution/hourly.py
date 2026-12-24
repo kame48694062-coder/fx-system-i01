@@ -121,8 +121,9 @@ def split_actions(ledger: pd.DataFrame, block_new: str = "") -> tuple[pd.DataFra
     positions = ledger[ledger["status"] == STATUS_OPEN].copy()
     if block_new:
         blocked_keys = set(map(tuple, actions.loc[actions["blocked"] != "", ["rule", "signal_time"]].to_numpy()))
-        keep = [(r, t) not in blocked_keys for r, t in zip(positions["rule"], positions["signal_time"])]
-        positions = positions[keep]
+        keep = pd.Series([(r, t) not in blocked_keys for r, t in zip(positions["rule"], positions["signal_time"])],
+                         index=positions.index, dtype=bool)   # 空のときも「行の選び方」として渡す
+        positions = positions.loc[keep]
     return actions[ACTION_COLUMNS].reset_index(drop=True), positions[POSITION_COLUMNS].reset_index(drop=True)
 
 

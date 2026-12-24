@@ -17,13 +17,16 @@ from fxsys.data.ingest import load_bars
 from fxsys.execution.fake_mt5 import FakeMT5
 from fxsys.execution.history import history_path
 from fxsys.execution.hourly import (
+    ACTION_COLUMNS,
     BLOCK_CALENDAR,
+    POSITION_COLUMNS,
     STATUS_OK,
     STATUS_RETRY,
     describe,
     forming_bars,
     run_hourly,
     run_hourly_with_retry,
+    split_actions,
 )
 from fxsys.execution.ledger import (
     EVENT_ENTER,
@@ -327,6 +330,18 @@ def test_stale_calendar_blocks_new_entries(tmp_path, bars, calendar):
     assert list(enter["blocked"]) == [BLOCK_CALENDAR]
     assert "S07" not in set(res.positions["rule"])
     assert any("見送り（calendar_stale）" in line for line in describe(res))
+
+
+def test_stale_calendar_with_no_positions(bars, calendar):
+    """予定が切れていて、持っている取引が1つも無いときも、空の表を返す（列が消えない）。"""
+    asof = ts("2026-12-02 12:00")
+    led = build_ledger({s: b[b["time"] < asof] for s, b in bars.items()}, CFG, calendar, asof, None)
+    none_open = led[led["status"] == STATUS_CLOSED]
+    actions, positions = split_actions(none_open, BLOCK_CALENDAR)
+    assert positions.empty and list(positions.columns) == POSITION_COLUMNS
+    assert list(actions.columns) == ACTION_COLUMNS
+    actions, positions = split_actions(none_open.iloc[0:0], BLOCK_CALENDAR)
+    assert actions.empty and positions.empty and list(positions.columns) == POSITION_COLUMNS
 
 
 def test_hourly_stops_on_non_demo_account(tmp_path, bars, calendar):
