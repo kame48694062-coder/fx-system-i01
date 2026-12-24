@@ -45,14 +45,22 @@
   - 秘密は PC の `.env`（名前は .env.example）。`load_secrets(settings, env_file)` で読む。ライブの履歴は data/live/、ログは logs/live/（どちらもGit対象外）
   - 2026-12-23 ユーザー決定・回答（docs/decisions.md）: デモ口座はスタンダード口座・円建て・残高500万円にできた（リスク0.3%のまま発注）。PCは24時間つけておける。PC側の作業はできるだけ Claude Code で行う（承認済みフォルダ `D:\FX I-01`、`D:\自動売買専用MT5`）。Discord のURLは、T13でPCの .env への入れ方を案内してから入れてもらう（チャットには送らない）
   - 発注まわりの細部（約定価格から損切り幅を取る、予定が切れたら新規なし など）は案のまま設定してあり、T15のレビューまでに変えられる（docs/spec_live.md 7章）
-- T10（MT5の入口（読み取りだけ）と偽のMT5、履歴への足の追加、経済カレンダーの更新方法の確認）完了（2026-12-24）。**次は T11（毎時の判定。空運転の中身）**
+- T10（MT5の入口（読み取りだけ）と偽のMT5、履歴への足の追加、経済カレンダーの更新方法の確認）完了（2026-12-24）
   - 仕様と確かめたことは docs/spec_mt5_reader.md。入口は `fxsys.execution.mt5_reader`（`MT5Reader` の形、本物の `RealMT5`、`ensure_demo`、時刻の変換）、偽のMT5は `fxsys.execution.fake_mt5.FakeMT5`、履歴は `fxsys.execution.history`（`init_history` で data/processed から作り、`update_history(reader, settings, cfg, now_utc)` で確定足を足す）。発注の関数は無い（テストで確かめている）
   - 履歴の決まり: 足すのは確定足だけ、履歴にある足は書き換えない（最後の2日ぶんを取り直して値が違えば止まる）、欠落は補完せず一覧で返す、一度に240本を超えたら止まる、1ペアでも止まれば全ペア保存しない
   - T11でやること: `run_rule`・`load_context` の読み込み先を data/live の履歴に向ける（H4・D1 は保存していないので、H1から作るか `rule_bars` を確かめる）。要確認の欠落（足がまだ届いていない）があるあいだは判定を進めずにやり直す
   - **PCでの確認が残っている**（ユーザーの操作か了承が要る）: `D:\FX I-01` で `python -m fxsys.execution.check_read --out logs/live/check_read.txt` を1回動かす（読み取りだけ。docs/spec_mt5_reader.md 5章）。見る点は、MT5から直接取った足が今の足と同じか、GBPUSD のH1が最新まで取れるか（fx-strategy-data の GBPUSD_H1.csv は毎回約2日遅れている）、残高・通貨・tick_value
   - **経済カレンダー**: MetaTrader5 の Python パッケージではカレンダーが読めず、MT5の中で動くスクリプトでの書き出しが要る。今の calendar.csv には先の予定が無い（2026-12-15 まで）ので、段階A（T14）の前に更新の仕組みが要る。元の書き出しスクリプト（FXD_ExportCalendar.mq5）は 2026-12-24 にユーザーが共有した。終わりが実行した時刻なので、そのままでは先の予定が出ない。`tools/mt5/I01_ExportCalendar.mq5` は元のスクリプトを土台に、先の予定（60日先まで）・ずれの列・置き換え保存だけを足したもので、PCでのコンパイルと実行は未確認。2026-12-24 ユーザー了承: PCでの作業（読み取りの確認を1回動かす、カレンダーの書き出しの確認）をしてよい。Python 側は `utc_offset_h` 列の読み取りと `calendar_coverage`（先の予定がどこまであるか）を足した
+- T11（毎時の判定。空運転の中身）完了（2026-12-24）。**次は T12（ロット計算、最小ロットの切り捨て、有効証拠金での停止）**
+  - 仕様と確かめたことは docs/spec_hourly.md。台帳は `fxsys.execution.ledger.build_ledger(h1, cfg, calendar, asof, forming)`、毎時の判定は `fxsys.execution.hourly.run_hourly`（1回）と `run_hourly_with_retry`（足がそろうまで取り直す）。発注はしない
+  - 過去の足を1本ずつ与えた確認は `python -m fxsys.execution.replay --start … --end …`。毎時の台帳が、バックテストの「その時点で分かっていた形」と一致する（テストは平日27時間と週末をまたぐ75時間）
+  - 先読みをしない決まり: 確定したH1だけ、4時間足は閉じたものだけ、今動いている足は始値だけ。損切り・利確は届いた足が閉じてから決済済みにする
+  - 足が届いていないペアがあるあいだは判定を進めない（`status=retry`。20秒おきに6回まで取り直す。config の `live.run.data_retries`）
+  - **口座のリスク管理の決済時刻**: ライブの台帳は、損切り・利確を「届いた足が閉じた時刻」に決済したものとして上限・停止を数える（`effective_exit_time`）。T7のレポートは「届いた足の始まり」のままで、差は全期間で4取引（検証期間は0、合格基準の判定は同じ。docs/spec_hourly.md 5章）。T7のレポートを作り直すかはユーザーに確認する
+  - 経済カレンダーの予定が切れているあいだは、新規に `blocked=calendar_stale` が付く（今の calendar.csv は 2026-12-15 まで）。T14の前に更新が要る
+  - T12でやること: MT5の残高と銘柄の情報からロットを出す（台帳の `sl_pips` を使う）、最小ロットの切り捨て、有効証拠金での日次・月次・最大DDの停止。T15に残したこと（入らなかった取引を覚える仕組み、4時間足ルールの損切りの時間差）は docs/spec_hourly.md 7章
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）

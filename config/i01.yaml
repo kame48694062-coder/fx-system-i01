@@ -140,6 +140,8 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     delay_after_close_sec: 20   # 足が閉じてからこの秒数待って動かす（MT5に確定足が届くのを待つ）
     recompute: full_history     # 毎回、履歴の最初から計算し直して最後の足の結果を使う
     max_catchup_bars: 240       # 再開時に一度に足す足の上限（約2週間）。超えたら止めて通知する
+    data_retries: 6             # 確定足がまだ届いていないときに、取り直す回数（T11。docs/spec_hourly.md）
+    data_retry_wait_sec: 20     # 取り直すまでに待つ秒数
   history_dir: data/live        # ライブで足していく履歴（data/processed と同じ形式。Git対象外）
   account:
     require_demo: true          # 口座の種類が demo でなければ何もせず止まる。false にはできない
