@@ -63,9 +63,13 @@ Discord のURLは、チャットには貼らずにPCの `.env` に入れる。
 4. **確認する。** `D:\FX I-01` でコマンドプロンプトを開き、次を順に実行する
    ```
    git pull
+   python -m pip install -r requirements.txt
+   set PYTHONPATH=src
    python -m fxsys.execution.notify --check
    python -m fxsys.execution.notify --test
    ```
+   - 2行目は、必要な部品（pandas など）を入れる。入っていれば「Requirement already satisfied」と出てすぐ終わる。最初の1回だけでよい
+   - 3行目は、プログラムの置き場所（`src` フォルダ）を Python に教える。**黒い画面を開くたびに必要**（閉じると忘れる）。これを抜かすと `ModuleNotFoundError: No module named 'fxsys'` で止まる（2026-12-25 にPCで起きた）。T14の起動用の bat には、この行を入れておく
    `--check` はURLが入っているかだけを見る（値は表示しない）。`--test` で Discord に「I-01 通知テスト」と届けばできている
 
 URLを知っている人はだれでもそのチャンネルに書き込めるので、人に見せない。もれたと思ったら、Discord の同じ画面でウェブフックを削除して作り直し、`.env` を書き換える。
