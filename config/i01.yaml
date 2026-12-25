@@ -175,6 +175,11 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     webhook_env: DISCORD_WEBHOOK_URL   # URLは .env から読む（設定ファイルやログに書かない）
     heartbeat_hours: 24                # 動いている印を送る間隔
     events: [signal, skip, order, stop, error, heartbeat, daily_summary]
+    timeout_sec: 10                    # 送信を待つ秒数（T13。docs/spec_notify.md）
+    max_chars: 1900                    # 1通の長さの上限（Discord は2000字まで）。超えたら分けて送る
+    url_prefixes: ["https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/"]   # これ以外で始まるURLには送らない
+    error_repeat_hours: 6              # 同じ文面のエラー・注意は、この時間が過ぎるまで送り直さない
+    state_file: notify_state.json      # 送った印を覚えるファイル（history_dir の中）
   log:
     dir: logs/live
     daily_summary: {tz: Asia/Tokyo, hour: 7}   # 日次のまとめを作る時刻（NY17時の区切りの後）

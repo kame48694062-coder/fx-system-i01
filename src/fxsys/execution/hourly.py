@@ -59,6 +59,7 @@ class HourlyResult:
     attempts: int = 1
     account: dict[str, Any] = field(default_factory=dict)   # 通貨、残高、有効証拠金、設計の前提の残高を下回るか
     stops: dict[str, Any] = field(default_factory=dict)     # 有効証拠金での停止の判定（T12）
+    spread_pips: dict[str, float] = field(default_factory=dict)   # 売買するペアの、実行した時点のスプレッド（T13。記録用）
 
     def to_record(self) -> dict[str, Any]:
         """ログの1行（JSON）にする中身。"""
@@ -68,7 +69,7 @@ class HourlyResult:
             "bars": {s: {"added": r.added, "last": _iso(r.last), "missing_h1": r.missing_h1,
                          "unknown_gaps": r.unknown_gaps} for s, r in self.appended.items()},
             "calendar": {k: (_iso(v) if isinstance(v, pd.Timestamp) else v) for k, v in self.calendar.items()},
-            "account": self.account, "stops": self.stops,
+            "account": self.account, "stops": self.stops, "spread_pips": self.spread_pips,
         }
         if self.status == STATUS_OK:
             rec["actions"] = _rows(self.actions)
@@ -95,6 +96,15 @@ def forming_bars(reader: MT5Reader, symbols: tuple[str, ...], asof: pd.Timestamp
         for ts, price in zip(rates["time"].astype("int64"), rates["open"].astype("float64")):
             if server_to_utc(int(ts)) == asof:
                 out[s] = Forming(time=asof, server_time=pd.Timestamp(int(ts), unit="s"), open=float(price))
+    return out
+
+
+def current_spreads(reader: MT5Reader, symbols: tuple[str, ...], cfg: Mapping[str, Any]) -> dict[str, float]:
+    """売買するペアの今のスプレッド（pips）。記録するだけで、判定には使わない（判定のコストは config の cost）。"""
+    out: dict[str, float] = {}
+    for s in symbols:
+        info = reader.symbol(s)
+        out[s] = round(info.spread_points * info.point / float(cfg["pip_size"][s]), 2)
     return out
 
 
@@ -205,6 +215,7 @@ def run_hourly(
                                             list(cfg["filters"]["news_importance"]))
     result.account = {"currency": account.currency, "balance": account.balance, "equity": account.equity,
                       "below_design": bool(account.balance < settings.min_balance_design)}
+    result.spread_pips = current_spreads(reader, settings.trade_symbols, cfg)
     stops: StopStatus = update_stops(history_dir, account, now_utc, RiskLimits.from_config(dict(cfg)),
                                      settings.stop_basis)
     result.stops = stops.to_record()
