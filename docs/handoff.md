@@ -60,14 +60,20 @@
   - **口座のリスク管理の決済時刻**: ライブの台帳は、損切り・利確を「届いた足が閉じた時刻」に決済したものとして上限・停止を数える（`effective_exit_time`）。2026-12-24 に、T7のレポートと検証レポートも同じ数え方で作り直した（`backtest.portfolio_exit_known: bar_close`。`bar_start` で元の数え方に戻せる）。検証期間の値（PF 1.45、勝率 43.9%、214回）と7項目の判定は同じで、全期間の最大DDが 12.6%→12.8%、検証PF÷学習PF が 1.29→1.31、全期間のPFが 1.24→1.23。変更前と変更後の表は docs/report_T7.md の最初。作り直しは調整役のAIの判断で進めたもので、ユーザーの決定ではない（元に戻せる）。統合候補タブの「数値の出所」の最大DDは、ユーザーの了承（2026-12-24）を得て 12.6%→12.8% に書き換えた（この1か所だけ）。上の T7 の項にある 12.6% などは作り直す前の値
   - 経済カレンダーの予定が切れているあいだは、新規に `blocked=calendar_stale` が付く（今の calendar.csv は 2026-12-15 まで）。T14の前に更新が要る
   - T12でやること: MT5の残高と銘柄の情報からロットを出す（台帳の `sl_pips` を使う）、最小ロットの切り捨て、有効証拠金での日次・月次・最大DDの停止。T15に残したこと（入らなかった取引を覚える仕組み、4時間足ルールの損切りの時間差）は docs/spec_hourly.md 7章
-- T12（ロット計算、最小ロットの切り捨て、有効証拠金での停止）完了（2026-12-25）。**次は T13（Discord 通知と日次の記録）**
+- T12（ロット計算、最小ロットの切り捨て、有効証拠金での停止）完了（2026-12-25）
   - 仕様と確かめたことは docs/spec_lot_stops.md。ロットは `fxsys.execution.sizing.calc_lot`、停止は `fxsys.execution.stops.update_stops`、毎時の判定への組み込みは `fxsys.execution.hourly.size_and_block`。発注はしない
   - ロット = MT5の残高 × 0.3% ÷（損切り幅 × 1ロットの1pipの金額）を 0.01 の刻みに切り捨て。1pipの金額はMT5の tick_value から出す（USDJPY・EURJPY は1ロットで1,000円）。最小ロットに届かなければ見送る（`below_min_lot`）。残高500万円なら、過去の665回でロットは 0.04〜1.64、最小ロット未満は0回
   - 停止は有効証拠金（含み損益込み）で毎時判定する: 日次−3%（`live_daily_stop`）、月次−6%（`live_monthly_stop`）、最高値から−15%で全停止（`live_dd_halt`。手で解くまで戻らない）。区切りはNY17時。状態は data/live/risk_state.json。止めるのは新規だけ
   - 毎時の actions に `lot`・`risk_money` が付き、ライブだけの理由で入らない新規は `blocked` に理由が付く（予定切れ → 停止 → 最小ロット未満の順）。台帳は変えていない（バックテストと同じ取引のまま）
   - T13でやること: Discord の通知（シグナル、見送り、停止、エラー、動いている印、日次のまとめ）と日次の記録。**ユーザーに、PCの .env への Discord のURLの入れ方を最初から案内する**（サーバー作成とウェブフックURLの取得から。URLはチャットに送らせない。docs/spec_live.md 7章）。T14・T15に残したことは docs/spec_lot_stops.md 6章
+- T13（Discord 通知と日次の記録）完了（2026-12-25）。**次は T14（空運転の起動）。その前に、I-01データを最新まで作り直す作業（単独のPR）が残っている**
+  - 仕様と確かめたことは docs/spec_notify.md。通知は `fxsys.execution.notify`（`notify_hourly(result, settings, cfg, sink)` を毎時の判定のあとに呼ぶ。例外は `notify_error`）、日次のまとめは `fxsys.execution.daily`。送り先は `make_sink(load_secrets(...), settings)`、テストは偽の送り先 `MemorySink`。発注はしない
+  - 送るもの: 新規・決済、見送り、有効証拠金での停止（1回だけ）、エラー・注意（同じ文は6時間あける）、動いている印（24時間ごと）、日次のまとめ（毎朝7時を過ぎた最初の回）。通知に失敗しても毎時の判定は止めない。送った印は data/live/notify_state.json、送った文は logs/live/notify_YYYYMM.jsonl
+  - 日次のまとめは、終わった取引日（NY17時区切り）の毎時の記録を、今の履歴で作り直した台帳（バックテスト）と1件ずつ比べる。記録の欠けた時刻と違いが文で出る。logs/live/daily/ に残る。毎時の記録にスプレッド（`spread_pips`）を足した。約定価格の差はT15から
+  - **ユーザーの作業（未）**: PCの `D:\FX I-01\.env` に Discord のURLを入れ、`python -m fxsys.execution.notify --test` で届くか確かめる。手順は docs/spec_notify.md 5章（2026-12-25 に案内した。URLはチャットに送らない）。URLが無くても毎時の判定は動き、通知は記録だけになる
+  - T14でやること: 毎時の入口（bat、タスクスケジューラ）で `run_hourly_with_retry` → `notify_hourly`、例外は `notify_error`。起動時の点検（口座、時刻、履歴の欠落、.env のURL）。経済カレンダーの毎日の更新と読む場所。全停止を解く手順。docs/spec_notify.md 7章、docs/spec_lot_stops.md 6章
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）

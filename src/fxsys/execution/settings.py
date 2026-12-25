@@ -12,6 +12,8 @@ from typing import Any, Mapping
 
 MODES = ("dry_run", "demo")   # 空運転 / デモ口座に発注。実口座は無い
 DEMO_TRADE_MODE = "demo"
+NOTIFY_EVENTS = ("signal", "skip", "order", "stop", "error", "heartbeat", "daily_summary")
+DISCORD_MAX_CHARS = 2000   # Discord の1通の上限（外部の仕様）
 
 
 class LiveConfigError(ValueError):
@@ -70,6 +72,11 @@ class LiveSettings:
     webhook_env: str
     heartbeat_hours: int
     notify_events: tuple[str, ...]
+    notify_timeout_sec: float
+    notify_max_chars: int
+    notify_url_prefixes: tuple[str, ...]
+    error_repeat_hours: float
+    notify_state_file: str
     log_dir: str
     daily_summary: Mapping[str, Any]
     env_names: Mapping[str, str]
@@ -111,6 +118,14 @@ class LiveSettings:
         _require(st["max_dd_resume"] == "manual", "live.stops.max_dd_resume は manual のみ（docs/decisions.md）")
         cal = lv["calendar"]
         _require(cal["on_stale"] in ("block_new", "warn"), "live.calendar.on_stale は block_new か warn")
+        nt = lv["notify"]
+        _require(nt["channel"] == "discord", "live.notify.channel は discord のみ")
+        _require(set(nt["events"]) <= set(NOTIFY_EVENTS), f"live.notify.events は {NOTIFY_EVENTS} から選ぶ")
+        _require(nt["heartbeat_hours"] > 0 and nt["timeout_sec"] > 0 and nt["error_repeat_hours"] >= 0,
+                 "live.notify の heartbeat_hours・timeout_sec・error_repeat_hours が不正")
+        _require(0 < nt["max_chars"] <= DISCORD_MAX_CHARS, f"live.notify.max_chars は 1〜{DISCORD_MAX_CHARS}")
+        _require(len(nt["url_prefixes"]) > 0 and all(str(u).startswith("https://") for u in nt["url_prefixes"]),
+                 "live.notify.url_prefixes は https:// で始まるものだけ")
         trade_symbols = tuple(cfg["symbols"])
         symbols = tuple(cfg["data"]["symbols"])
         _require(set(trade_symbols) <= set(symbols), "symbols は data.symbols に含まれること")
@@ -128,6 +143,9 @@ class LiveSettings:
             calendar_max_age_days=int(cal["max_age_days"]), calendar_on_stale=cal["on_stale"],
             notify_channel=lv["notify"]["channel"], webhook_env=lv["notify"]["webhook_env"],
             heartbeat_hours=int(lv["notify"]["heartbeat_hours"]), notify_events=tuple(lv["notify"]["events"]),
+            notify_timeout_sec=float(nt["timeout_sec"]), notify_max_chars=int(nt["max_chars"]),
+            notify_url_prefixes=tuple(str(u) for u in nt["url_prefixes"]),
+            error_repeat_hours=float(nt["error_repeat_hours"]), notify_state_file=str(nt["state_file"]),
             log_dir=lv["log"]["dir"], daily_summary=dict(lv["log"]["daily_summary"]),
             env_names=env, stages=dict(lv["stages"]), risk=dict(cfg["risk"]),
         )
