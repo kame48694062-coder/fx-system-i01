@@ -53,8 +53,9 @@ def test_report_values_before_and_after(wf_result):
     end = wf_result["end"]
     old = wf_report.fixed_setting(six, old_cfg, CFG["filters"]["base"], end)
     new = wf_report.fixed_setting(six, CFG, CFG["filters"]["base"], end)
-    assert old["full"]["perf"]["n"] == 667 and old["full"]["perf"]["max_dd"] == pytest.approx(0.1257, abs=5e-4)
-    assert new["full"]["perf"]["n"] == 665 and new["full"]["perf"]["max_dd"] == pytest.approx(0.1276, abs=5e-4)
+    # 回数は 2026-12-24 16:00 UTC までのデータの値（2026-12-18 までのデータでは 667・665 回。最大DDは同じ）
+    assert old["full"]["perf"]["n"] == 670 and old["full"]["perf"]["max_dd"] == pytest.approx(0.1257, abs=5e-4)
+    assert new["full"]["perf"]["n"] == 668 and new["full"]["perf"]["max_dd"] == pytest.approx(0.1276, abs=5e-4)
     for key in ("n", "wins", "pf"):     # 検証期間は変わらない
         assert new["test"]["perf"][key] == pytest.approx(old["test"]["perf"][key])
     assert new["full"]["perf"]["max_dd"] <= CFG["acceptance"]["max_drawdown_max"]

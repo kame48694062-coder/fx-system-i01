@@ -5,9 +5,9 @@
 ## 現在の状態
 - T1（構成、CLAUDE.md、設定、pytest、CI）完了
 - T2（足データの取り込み）完了
-  - 4ペアのH1・H4・D1を data/processed/ にParquetで保存（2019-01-02〜2026-12-18、元データの commit は data/processed/manifest.json）
+  - 4ペアのH1・H4・D1を data/processed/ にParquetで保存（2019-01-02〜2026-12-24。2026-12-26 に作り直した。元データの commit は data/processed/manifest.json）
   - 作り直し: `python -m fxsys.data.ingest --src ../fx-strategy-data/mt5`。読み込みは `fxsys.data.ingest.load_bars(symbol, timeframe)`
-  - 欠落一覧: docs/data_gaps.md（data/processed/gaps.csv）。年末年始・クリスマスの休場のみ。要確認は GBPUSD の末尾47本（2026-12-16 03:00 UTC 以降が元データに無い）
+  - 欠落一覧: docs/data_gaps.md（data/processed/gaps.csv）。年末年始・クリスマスの休場のみ。要確認は 0 件（GBPUSD の末尾47本の欠けは、2026-12-26 の作り直しで解消）
   - time は足の始まり（UTC）。H4・D1はサーバー時間区切りで、n_h1 列に含まれるH1の本数が入る
 - T3（指標と環境タグ）完了
   - 指標は `fxsys.features.indicators`、環境タグは `fxsys.features.env_tags.load_env_tags(symbol)`（H1の1本ごとに1行）。定義は docs/spec_env_tags.md
@@ -66,12 +66,19 @@
   - 停止は有効証拠金（含み損益込み）で毎時判定する: 日次−3%（`live_daily_stop`）、月次−6%（`live_monthly_stop`）、最高値から−15%で全停止（`live_dd_halt`。手で解くまで戻らない）。区切りはNY17時。状態は data/live/risk_state.json。止めるのは新規だけ
   - 毎時の actions に `lot`・`risk_money` が付き、ライブだけの理由で入らない新規は `blocked` に理由が付く（予定切れ → 停止 → 最小ロット未満の順）。台帳は変えていない（バックテストと同じ取引のまま）
   - T13でやること: Discord の通知（シグナル、見送り、停止、エラー、動いている印、日次のまとめ）と日次の記録。**ユーザーに、PCの .env への Discord のURLの入れ方を最初から案内する**（サーバー作成とウェブフックURLの取得から。URLはチャットに送らせない。docs/spec_live.md 7章）。T14・T15に残したことは docs/spec_lot_stops.md 6章
-- T13（Discord 通知と日次の記録）完了（2026-12-25）。**次は T14（空運転の起動）。その前に、I-01データを最新まで作り直す作業（単独のPR）が残っている**
+- T13（Discord 通知と日次の記録）完了（2026-12-25）。**次は T14（空運転の起動）。その前の、I-01データを最新まで作り直す作業は 2026-12-26 に完了（下の項）**
   - 仕様と確かめたことは docs/spec_notify.md。通知は `fxsys.execution.notify`（`notify_hourly(result, settings, cfg, sink)` を毎時の判定のあとに呼ぶ。例外は `notify_error`）、日次のまとめは `fxsys.execution.daily`。送り先は `make_sink(load_secrets(...), settings)`、テストは偽の送り先 `MemorySink`。発注はしない
   - 送るもの: 新規・決済、見送り、有効証拠金での停止（1回だけ）、エラー・注意（同じ文は6時間あける）、動いている印（24時間ごと）、日次のまとめ（毎朝7時を過ぎた最初の回）。通知に失敗しても毎時の判定は止めない。送った印は data/live/notify_state.json、送った文は logs/live/notify_YYYYMM.jsonl
   - 日次のまとめは、終わった取引日（NY17時区切り）の毎時の記録を、今の履歴で作り直した台帳（バックテスト）と1件ずつ比べる。記録の欠けた時刻と違いが文で出る。logs/live/daily/ に残る。毎時の記録にスプレッド（`spread_pips`）を足した。約定価格の差はT15から
   - **Discord の設定は完了（2026-12-25）**: ユーザーがPCの `D:\FX I-01\.env` にURLを入れ、`python -m fxsys.execution.notify --check` がOK、`--test` で Discord に「I-01 通知テスト」が届いた（本物の送信を確認）。PCで動かすときは、先に `set PYTHONPATH=src` が要る（無いと `No module named 'fxsys'`。T14の bat に入れる）。手順は docs/spec_notify.md 5章
   - T14でやること: 毎時の入口（bat、タスクスケジューラ）で `run_hourly_with_retry` → `notify_hourly`、例外は `notify_error`。起動時の点検（口座、時刻、履歴の欠落、.env のURL）。経済カレンダーの毎日の更新と読む場所。全停止を解く手順。docs/spec_notify.md 7章、docs/spec_lot_stops.md 6章
+- I-01データの作り直し（T14の前の準備。2026-12-26 完了）
+  - data/processed を fx-strategy-data e304968（2026-12-24 16:00 UTC の足まで。4ペアとも同じ長さ）で作り直した。前からあった足は、作りかけだった GBPUSD の1本（2026-12-16 02:00 UTC）を除いて同じ値。欠落の「要確認」は 0 件。補助スキル market-data-hygiene の点検は 4ペアとも不合格 0（週末の欠落と、前からある値飛びの注意だけ）
+  - 結果の表4つ（docs/reproduction_T5.md、docs/reproduction_T6.md、docs/report_T7.md、docs/report_I-01.md）を作り直した。コード・設定・合格基準は変えていない。基本の設定の検証期間は PF 1.45→1.43、勝率 43.9%→43.8%、214回→217回、Sharpe 0.83→0.76、検証PF÷学習PF 1.31→1.30、全期間の最大DD 12.8% のまま。7項目の判定は同じ（5項目を満たし、勝率と年の割合の2項目が未達）。更新前と更新後の表は docs/report_T7.md の最初。**上の T5〜T11 の項にある値は、それぞれの時点（2026-12-18 までのデータ）のもの**
+  - 既存PFとの差: 時間帯なし3条件は −7.5%→−8.4%。比較用の堅牢4条件は −10.2%→−11.4%、堅牢4＋序盤除外は −10.7%→−12.0%（1.96→1.72）。ユーザーが 2026-12-22 に認めたずれ（元データの時刻修正）に、増えた6日分の取引が足されたもの
+  - **統合候補タブは書き換えていない。** 入っているのは 2026-12-18 までのデータの値（勝率 43.9%、PF 1.45、検証 214回）。今のデータの値（43.8%、1.43、217回）に書き換えるかは、ユーザーに確認する
+  - 経済カレンダー（data/processed/calendar.parquet）は作り直していない。fx-strategy-data の calendar.csv は 2026-12-15 までのままで、先の予定が入った新しいファイルはPCのMT5のフォルダにだけある（T14で読む場所と毎日の更新を入れる）。このため、2026-12-16 以降の足にはバックテストでカレンダーの停止がかかっていない
+  - 元データの最後の足は 2026-12-24 16:00 UTC（クリスマス前の早じまい）。ライブの履歴（data/live）を `init_history` で作ったあと、足りない足は `update_history` がMT5から足す
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
