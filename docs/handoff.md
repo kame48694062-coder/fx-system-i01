@@ -70,7 +70,7 @@
   - 仕様と確かめたことは docs/spec_notify.md。通知は `fxsys.execution.notify`（`notify_hourly(result, settings, cfg, sink)` を毎時の判定のあとに呼ぶ。例外は `notify_error`）、日次のまとめは `fxsys.execution.daily`。送り先は `make_sink(load_secrets(...), settings)`、テストは偽の送り先 `MemorySink`。発注はしない
   - 送るもの: 新規・決済、見送り、有効証拠金での停止（1回だけ）、エラー・注意（同じ文は6時間あける）、動いている印（24時間ごと）、日次のまとめ（毎朝7時を過ぎた最初の回）。通知に失敗しても毎時の判定は止めない。送った印は data/live/notify_state.json、送った文は logs/live/notify_YYYYMM.jsonl
   - 日次のまとめは、終わった取引日（NY17時区切り）の毎時の記録を、今の履歴で作り直した台帳（バックテスト）と1件ずつ比べる。記録の欠けた時刻と違いが文で出る。logs/live/daily/ に残る。毎時の記録にスプレッド（`spread_pips`）を足した。約定価格の差はT15から
-  - **ユーザーの作業（未）**: PCの `D:\FX I-01\.env` に Discord のURLを入れ、`python -m fxsys.execution.notify --test` で届くか確かめる。手順は docs/spec_notify.md 5章（2026-12-25 に案内した。URLはチャットに送らない）。URLが無くても毎時の判定は動き、通知は記録だけになる
+  - **Discord の設定は完了（2026-12-25）**: ユーザーがPCの `D:\FX I-01\.env` にURLを入れ、`python -m fxsys.execution.notify --check` がOK、`--test` で Discord に「I-01 通知テスト」が届いた（本物の送信を確認）。PCで動かすときは、先に `set PYTHONPATH=src` が要る（無いと `No module named 'fxsys'`。T14の bat に入れる）。手順は docs/spec_notify.md 5章
   - T14でやること: 毎時の入口（bat、タスクスケジューラ）で `run_hourly_with_retry` → `notify_hourly`、例外は `notify_error`。起動時の点検（口座、時刻、履歴の欠落、.env のURL）。経済カレンダーの毎日の更新と読む場所。全停止を解く手順。docs/spec_notify.md 7章、docs/spec_lot_stops.md 6章
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_common.md
