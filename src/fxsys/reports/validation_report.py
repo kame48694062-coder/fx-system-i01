@@ -150,7 +150,7 @@ def to_markdown(res: dict[str, Any], cfg: dict[str, Any], reference: dict[str, A
         f"データは {end:%Y-%m-%d %H:%M} UTC まで。基本の設定は {UNIVERSES[MAIN[0]]}・{_set_label(res['base'])}・{SPREADS[MAIN[1]]}・1取引のリスク {risk:.1%}。"
         f"学習は {cfg['periods']['train'][0][:4]}〜{cfg['periods']['train'][1][:4]}年、検証は {cfg['periods']['test'][0][:4]}年以降。",
         "### 1. 合格基準の7項目（基本の設定）\n" + md_acceptance(res),
-        "### 2. 統合候補タブ（I-01の行）に入れた値\n" + md_sheet(res, reference),
+        "### 2. 統合候補タブ（I-01の行）に入れる値（今のデータでの値）\n" + md_sheet(res, reference),
         "### 3. 年別（基本の設定）\n" + md_years(res),
         "### 4. ルール別（基本の設定で口座として取った取引）\n" + md_rules(res, cfg),
         "### 5. S12の有無と、比較用の条件（3pips）\n" + md_compare(res),
