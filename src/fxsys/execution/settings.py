@@ -57,6 +57,9 @@ class LiveSettings:
     max_catchup_bars: int
     data_retries: int
     data_retry_wait_sec: float
+    lock_file: str
+    lock_stale_minutes: float
+    clock_behind_warn_sec: float
     history_dir: str
     require_demo: bool
     allowed_trade_modes: tuple[str, ...]
@@ -68,6 +71,8 @@ class LiveSettings:
     kill_switch_file: str
     calendar_max_age_days: int
     calendar_on_stale: str
+    calendar_csv_env: str
+    calendar_max_file_age_days: float
     notify_channel: str
     webhook_env: str
     heartbeat_hours: int
@@ -118,6 +123,11 @@ class LiveSettings:
         _require(st["max_dd_resume"] == "manual", "live.stops.max_dd_resume は manual のみ（docs/decisions.md）")
         cal = lv["calendar"]
         _require(cal["on_stale"] in ("block_new", "warn"), "live.calendar.on_stale は block_new か warn")
+        _require(str(cal["csv_env"]).strip() != "" and cal["max_file_age_days"] > 0,
+                 "live.calendar の csv_env・max_file_age_days が不正")
+        _require(str(lv["run"]["lock_file"]).strip() != "" and lv["run"]["lock_stale_minutes"] > 0
+                 and lv["run"]["clock_behind_warn_sec"] > 0,
+                 "live.run の lock_file・lock_stale_minutes・clock_behind_warn_sec が不正")
         nt = lv["notify"]
         _require(nt["channel"] == "discord", "live.notify.channel は discord のみ")
         _require(set(nt["events"]) <= set(NOTIFY_EVENTS), f"live.notify.events は {NOTIFY_EVENTS} から選ぶ")
@@ -136,11 +146,14 @@ class LiveSettings:
             delay_after_close_sec=int(lv["run"]["delay_after_close_sec"]), recompute=lv["run"]["recompute"],
             max_catchup_bars=int(lv["run"]["max_catchup_bars"]),
             data_retries=int(lv["run"]["data_retries"]),
-            data_retry_wait_sec=float(lv["run"]["data_retry_wait_sec"]), history_dir=lv["history_dir"],
+            data_retry_wait_sec=float(lv["run"]["data_retry_wait_sec"]),
+            lock_file=str(lv["run"]["lock_file"]), lock_stale_minutes=float(lv["run"]["lock_stale_minutes"]),
+            clock_behind_warn_sec=float(lv["run"]["clock_behind_warn_sec"]), history_dir=lv["history_dir"],
             require_demo=True, allowed_trade_modes=(DEMO_TRADE_MODE,),
             min_balance_design=float(acc["min_balance_design"]), lot=lot, order=order,
             stop_basis=st["basis"], max_dd_resume=st["max_dd_resume"], kill_switch_file=st["kill_switch_file"],
             calendar_max_age_days=int(cal["max_age_days"]), calendar_on_stale=cal["on_stale"],
+            calendar_csv_env=str(cal["csv_env"]), calendar_max_file_age_days=float(cal["max_file_age_days"]),
             notify_channel=lv["notify"]["channel"], webhook_env=lv["notify"]["webhook_env"],
             heartbeat_hours=int(lv["notify"]["heartbeat_hours"]), notify_events=tuple(lv["notify"]["events"]),
             notify_timeout_sec=float(nt["timeout_sec"]), notify_max_chars=int(nt["max_chars"]),
@@ -152,7 +165,7 @@ class LiveSettings:
 
     def env_keys(self) -> tuple[str, ...]:
         """.env に入れる名前の一覧（.env.example と同じ）。"""
-        return (*self.env_names.values(), self.webhook_env)
+        return (*self.env_names.values(), self.webhook_env, self.calendar_csv_env)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -185,6 +198,13 @@ class Secrets:
         """足りない項目の名前（値は返さない）。"""
         names = ["mt5_login", "mt5_password", "mt5_server"] + (["discord_webhook_url"] if need_webhook else [])
         return [n for n in names if getattr(self, n) in (None, "")]
+
+
+def env_value(name: str, env_file: Path | None = None, environ: Mapping[str, str] | None = None) -> str | None:
+    """秘密でない設定（PCごとに違うファイルの場所など）を、環境変数 → .env の順に読む。空なら None。"""
+    environ = os.environ if environ is None else environ
+    file_vals = read_env_file(env_file) if env_file is not None else {}
+    return (environ.get(name) or file_vals.get(name) or "").strip() or None
 
 
 def load_secrets(settings: LiveSettings, env_file: Path | None = None,

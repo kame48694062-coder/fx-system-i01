@@ -368,8 +368,11 @@ def notify_hourly(
     history_dir: str | Path | None = None,
     log_dir: str | Path | None = None,
     calendar: pd.DataFrame | None = None,
+    extra: list[Message] | None = None,
 ) -> list[Message]:
     """毎時の判定のあとに呼ぶ。この回に出す通知を作って送り、送った印を進める。
+
+    extra は、呼ぶ側（毎時の入口の点検。T14）が足す注意。同じ文は error_repeat_hours のあいだくり返さない。
 
     日次のまとめは、決めた時刻（live.log.daily_summary）を過ぎた最初の回に作る（fxsys.execution.daily）。
     送信に失敗したときは印を進めないので、次の回にもう一度出す（新規・決済の文は、その回だけ）。
@@ -386,6 +389,7 @@ def notify_hourly(
     if stop is not None:
         messages.append(stop)
     messages += notice_messages(result, settings)
+    messages += list(extra or [])
     beat = heartbeat_due(state, now, settings)
     if beat:
         messages.append(heartbeat_message(result, settings))
