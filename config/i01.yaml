@@ -143,6 +143,9 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     max_catchup_bars: 240       # 再開時に一度に足す足の上限（約2週間）。超えたら止めて通知する
     data_retries: 6             # 確定足がまだ届いていないときに、取り直す回数（T11。docs/spec_hourly.md）
     data_retry_wait_sec: 20     # 取り直すまでに待つ秒数
+    lock_file: run_live.lock    # 毎時の入口（T14）が動いているあいだ置く印（history_dir の中）。前の回が終わっていなければ、次の回は何もしない
+    lock_stale_minutes: 30      # 印がこれより古ければ、前の回が途中で落ちたものとして引き継ぐ
+    clock_behind_warn_sec: 5    # MT5の最後の値動きの時刻がPCの時計よりこの秒数以上先なら、PCの時計の遅れとして知らせる
   history_dir: data/live        # ライブで足していく履歴（data/processed と同じ形式。Git対象外）
   account:
     require_demo: true          # 口座の種類が demo でなければ何もせず止まる。false にはできない
@@ -170,6 +173,8 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
   calendar:
     max_age_days: 7             # 経済カレンダーの最後の予定がこの日数より近くまでしか無ければ知らせる
     on_stale: block_new         # 予定が切れているあいだは新規なし（案。更新の方法はT10で確かめる）
+    csv_env: I01_CALENDAR_CSV   # MT5が書き出す calendar.csv の場所を入れる .env の名前（T14。docs/spec_run_live.md 3章）。空なら data/processed のカレンダーを読み、注意を出す
+    max_file_age_days: 3        # calendar.csv がこの日数より前に書かれたままなら知らせる（MT5側の毎日の更新が止まっている）
   notify:
     channel: discord
     webhook_env: DISCORD_WEBHOOK_URL   # URLは .env から読む（設定ファイルやログに書かない）

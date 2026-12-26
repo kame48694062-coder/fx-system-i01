@@ -66,7 +66,7 @@
   - 停止は有効証拠金（含み損益込み）で毎時判定する: 日次−3%（`live_daily_stop`）、月次−6%（`live_monthly_stop`）、最高値から−15%で全停止（`live_dd_halt`。手で解くまで戻らない）。区切りはNY17時。状態は data/live/risk_state.json。止めるのは新規だけ
   - 毎時の actions に `lot`・`risk_money` が付き、ライブだけの理由で入らない新規は `blocked` に理由が付く（予定切れ → 停止 → 最小ロット未満の順）。台帳は変えていない（バックテストと同じ取引のまま）
   - T13でやること: Discord の通知（シグナル、見送り、停止、エラー、動いている印、日次のまとめ）と日次の記録。**ユーザーに、PCの .env への Discord のURLの入れ方を最初から案内する**（サーバー作成とウェブフックURLの取得から。URLはチャットに送らせない。docs/spec_live.md 7章）。T14・T15に残したことは docs/spec_lot_stops.md 6章
-- T13（Discord 通知と日次の記録）完了（2026-12-25）。**次は T14（空運転の起動）。その前の、I-01データを最新まで作り直す作業は 2026-12-26 に完了（下の項）**
+- T13（Discord 通知と日次の記録）完了（2026-12-25）
   - 仕様と確かめたことは docs/spec_notify.md。通知は `fxsys.execution.notify`（`notify_hourly(result, settings, cfg, sink)` を毎時の判定のあとに呼ぶ。例外は `notify_error`）、日次のまとめは `fxsys.execution.daily`。送り先は `make_sink(load_secrets(...), settings)`、テストは偽の送り先 `MemorySink`。発注はしない
   - 送るもの: 新規・決済、見送り、有効証拠金での停止（1回だけ）、エラー・注意（同じ文は6時間あける）、動いている印（24時間ごと）、日次のまとめ（毎朝7時を過ぎた最初の回）。通知に失敗しても毎時の判定は止めない。送った印は data/live/notify_state.json、送った文は logs/live/notify_YYYYMM.jsonl
   - 日次のまとめは、終わった取引日（NY17時区切り）の毎時の記録を、今の履歴で作り直した台帳（バックテスト）と1件ずつ比べる。記録の欠けた時刻と違いが文で出る。logs/live/daily/ に残る。毎時の記録にスプレッド（`spread_pips`）を足した。約定価格の差はT15から
@@ -79,8 +79,15 @@
   - 統合候補タブは、ユーザーの了承（2026-12-26）を得て書き換えた: I-01 の行の 直近検証の勝率 43.9%→43.8%、直近検証のPF 1.45→1.43、数値の出所の検証回数 214回→217回（H2〜J2 の3か所だけ。採点の列と更新ログは触っていない）
   - 経済カレンダー（data/processed/calendar.parquet）は作り直していない。fx-strategy-data の calendar.csv は 2026-12-15 までのままで、先の予定が入った新しいファイルはPCのMT5のフォルダにだけある（T14で読む場所と毎日の更新を入れる）。このため、2026-12-16 以降の足にはバックテストでカレンダーの停止がかかっていない
   - 元データの最後の足は 2026-12-24 16:00 UTC（クリスマス前の早じまい）。ライブの履歴（data/live）を `init_history` で作ったあと、足りない足は `update_history` がMT5から足す
+- T14（空運転の起動）: **クラウド側は完了（2026-12-26）。PCでの設定が残っていて、終わると段階A（空運転）が始まる**
+  - 仕様と手順書は docs/spec_run_live.md。毎時の入口は `python -m fxsys.execution.run_live`（タスクスケジューラからは `tools/windows/run_hourly.bat`）。前の回が動いていないか確かめる → 足が閉じて20秒待つ → MT5につなぐ → 経済カレンダーを読む → 起動時の点検 → `run_hourly_with_retry` → `notify_hourly`。例外は `notify_error`。発注はしない
+  - 起動時の点検: デモ口座でない・最小ロットの刻みが設定と違う・履歴が無い・カレンダーが読めない、は止まって通知。PCの時計の遅れ、URLなし、カレンダーの場所なし・3日以上更新なし、空運転なのに目印付きのポジション、は注意として通知
+  - 経済カレンダーは、MT5が書き出す `MQL5\Files\calendar.csv` をそのまま読む（場所は `.env` の `I01_CALENDAR_CSV`）。毎日の更新はMT5のサービス `tools/mt5/I01_CalendarService.mq5`（**PCでのコンパイルと実行は未確認**。書き出しの中身は確認済みの I01_ExportCalendar と同じ）
+  - 人が動かす操作: `--check`（点検だけ）、`--init`（data/live の履歴を作って今まで足す）、`--clear-halt --yes`（最大DDの全停止を解く。ユーザーが見直したあとだけ）
+  - **PCでの設定（docs/spec_run_live.md 5章。ユーザーの操作か了承が要る）**: git pull → `.env` に `MT5_TERMINAL_PATH` と `I01_CALENDAR_CSV` → MT5にサービスを登録（画面操作）→ `--init` → `--check` → bat を1回 → タスクスケジューラに登録。終わったら結果を docs/spec_run_live.md に書き、段階Aの開始日をここに書く
+  - **次は T15（発注と照合。MT5発注コードなので、AIはマージしない）。** 段階Aのあいだに作る。残っていることは docs/spec_run_live.md 8章（PCの時計が進んでいる場合は点検で見つけられない、など）
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）

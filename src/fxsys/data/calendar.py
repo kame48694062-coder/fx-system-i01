@@ -112,6 +112,21 @@ def calendar_coverage(cal: pd.DataFrame, now_utc: pd.Timestamp, max_age_days: in
     return {"last": last, "days_ahead": float(days_ahead), "stale": bool(days_ahead < max_age_days)}
 
 
+def load_live_calendar(path: str | Path, cfg: dict[str, Any]) -> pd.DataFrame:
+    """MT5が書き出した calendar.csv をそのまま読む（ライブ用。T14）。data/processed の形と同じものを返す。
+
+    時刻のずれは utc_offset_h 列（無ければ config の値）で直し、米雇用統計の時刻の点検（check_times）も行う。
+    ファイルが無い、列が足りない、時刻がずれているときは DataError。
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise DataError(f"経済カレンダーのファイルが無い: {path}")
+    c = cfg["data"]["calendar"]
+    cal = read_calendar_csv(path, c["utc_offset_hours"])
+    check_times(cal, c["check"])
+    return cal[cal["time"] >= pd.Timestamp(cfg["data"]["start"], tz="UTC")].reset_index(drop=True)[COLUMNS]
+
+
 def load_calendar(processed_dir: str | Path | None = None) -> pd.DataFrame:
     """data/processed の経済指標カレンダー（time の昇順）。"""
     base = Path(processed_dir) if processed_dir is not None else ROOT / load_config()["data"]["processed_dir"]

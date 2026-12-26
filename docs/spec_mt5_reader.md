@@ -54,6 +54,8 @@ MT5への接続は、`.env` に口座番号・パスワード・サーバーが�
 - 書き出し先は `%APPDATA%\MetaQuotes\Terminal\D6E7BD352CD69C08BB84D6EBCEC269E8\MQL5\Files\calendar.csv`（`D:\自動売買専用MT5` のデータフォルダ）。**fx-strategy-data の calendar.csv と data/processed/calendar.parquet はまだ前のまま**（置き場所と毎日の更新はT14で決める）
 
 ### 置き場所と毎日の更新の案（T14に入れる）
+2026-12-26: この案のとおりに作った（docs/spec_run_live.md 3章。場所は `.env` の `I01_CALENDAR_CSV`、サービスは `tools/mt5/I01_CalendarService.mq5`。PCでの登録はまだ）。
+
 - ライブは、MT5が書き出したファイル（上のパス）をそのまま読む。写しを作らない（古い写しを読まないため）。パスは `.env` か config に置く
 - 毎日の更新は、同じ中身をMT5の「サービス」にして、起動時と1日1回書き出す。登録は最初に1回だけ、ユーザーの画面操作が要る
 - 起動時と毎時に `calendar_coverage` で7日先まであるかを見て、切れていれば新規を止めて通知する（`live.calendar.on_stale`）
