@@ -79,12 +79,12 @@
   - 統合候補タブは、ユーザーの了承（2026-12-26）を得て書き換えた: I-01 の行の 直近検証の勝率 43.9%→43.8%、直近検証のPF 1.45→1.43、数値の出所の検証回数 214回→217回（H2〜J2 の3か所だけ。採点の列と更新ログは触っていない）
   - 経済カレンダー（data/processed/calendar.parquet）は作り直していない。fx-strategy-data の calendar.csv は 2026-12-15 までのままで、先の予定が入った新しいファイルはPCのMT5のフォルダにだけある（T14で読む場所と毎日の更新を入れる）。このため、2026-12-16 以降の足にはバックテストでカレンダーの停止がかかっていない
   - 元データの最後の足は 2026-12-24 16:00 UTC（クリスマス前の早じまい）。ライブの履歴（data/live）を `init_history` で作ったあと、足りない足は `update_history` がMT5から足す
-- T14（空運転の起動）: **クラウド側は完了（2026-12-26）。PCでの設定が残っていて、終わると段階A（空運転）が始まる**
+- T14（空運転の起動）: **完了（2026-12-26）。PCでの設定も終わり、段階A（空運転）は 2026-12-26 21:00（日本時間）の回から始まった**
   - 仕様と手順書は docs/spec_run_live.md。毎時の入口は `python -m fxsys.execution.run_live`（タスクスケジューラからは `tools/windows/run_hourly.bat`）。前の回が動いていないか確かめる → 足が閉じて20秒待つ → MT5につなぐ → 経済カレンダーを読む → 起動時の点検 → `run_hourly_with_retry` → `notify_hourly`。例外は `notify_error`。発注はしない
   - 起動時の点検: デモ口座でない・最小ロットの刻みが設定と違う・履歴が無い・カレンダーが読めない、は止まって通知。PCの時計の遅れ、URLなし、カレンダーの場所なし・3日以上更新なし、空運転なのに目印付きのポジション、は注意として通知
   - 経済カレンダーは、MT5が書き出す `MQL5\Files\calendar.csv` をそのまま読む（場所は `.env` の `I01_CALENDAR_CSV`）。毎日の更新はMT5のサービス `tools/mt5/I01_CalendarService.mq5`（**PCでのコンパイルと実行は未確認**。書き出しの中身は確認済みの I01_ExportCalendar と同じ）
   - 人が動かす操作: `--check`（点検だけ）、`--init`（data/live の履歴を作って今まで足す）、`--clear-halt --yes`（最大DDの全停止を解く。ユーザーが見直したあとだけ）
-  - **PCでの設定（docs/spec_run_live.md 5章。ユーザーの操作か了承が要る）**: git pull → `.env` に `MT5_TERMINAL_PATH` と `I01_CALENDAR_CSV` → MT5にサービスを登録（画面操作）→ `--init` → `--check` → bat を1回 → タスクスケジューラに登録。終わったら結果を docs/spec_run_live.md に書き、段階Aの開始日をここに書く
+  - **PCでの設定（docs/spec_run_live.md 5章。ユーザーの操作か了承が要る）**: git pull → `.env` に `MT5_TERMINAL_PATH` と `I01_CALENDAR_CSV` → MT5にサービスを登録（画面操作）→ `--init` → `--check` → bat を1回 → タスクスケジューラに登録。**2026-12-26 に全部終わった（結果は docs/spec_run_live.md 5.1）**: サービスはエラー0でコンパイルでき、5か国とも取得。`--init`・`--check` はOK、bat の1回目で Discord に届き、タスクスケジューラ `I-01 hourly` の最初の自動実行（21:00）も exit 0。土曜で市場が閉じているので、足を足しての判定は 2026-12-28（月）の再開後が最初。`--init` の1回目はMT5の起動直後で EURJPY の1本が違って止まり、やり直しで通った（MT5の起動直後に出うる）
   - **次は T15（発注と照合。MT5発注コードなので、AIはマージしない）。** 段階Aのあいだに作る。残っていることは docs/spec_run_live.md 8章（PCの時計が進んでいる場合は点検で見つけられない、など）
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_common.md
