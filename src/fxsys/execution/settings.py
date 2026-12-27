@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 MODES = ("dry_run", "demo")   # 空運転 / デモ口座に発注。実口座は無い
 DEMO_TRADE_MODE = "demo"
-NOTIFY_EVENTS = ("signal", "skip", "order", "stop", "error", "heartbeat", "daily_summary")
+NOTIFY_EVENTS = ("signal", "skip", "order", "stop", "error", "heartbeat", "daily_summary", "weekly_summary")
 DISCORD_MAX_CHARS = 2000   # Discord の1通の上限（外部の仕様）
 
 
@@ -90,6 +90,7 @@ class LiveSettings:
     env_names: Mapping[str, str]
     stages: Mapping[str, int]
     risk: Mapping[str, float] = field(repr=False, default_factory=dict)   # config の risk をそのまま持つ
+    monitor: Mapping[str, Any] = field(default_factory=dict)   # 運用中の監視（T17。docs/spec_monitor.md）
 
     @property
     def orders_enabled(self) -> bool:
@@ -143,6 +144,15 @@ class LiveSettings:
         _require(0 < nt["max_chars"] <= DISCORD_MAX_CHARS, f"live.notify.max_chars は 1〜{DISCORD_MAX_CHARS}")
         _require(len(nt["url_prefixes"]) > 0 and all(str(u).startswith("https://") for u in nt["url_prefixes"]),
                  "live.notify.url_prefixes は https:// で始まるものだけ")
+        mon = lv["monitor"]
+        try:
+            import datetime as _dt
+            _dt.date.fromisoformat(str(mon["start"]))
+        except ValueError:
+            raise LiveConfigError(f"live.monitor.start は YYYY-MM-DD: {mon['start']!r}") from None
+        _require(0 < mon["sprt"]["alpha"] < 0.5 and 0 < mon["sprt"]["beta"] < 0.5, "live.monitor.sprt の alpha・beta は 0〜0.5")
+        _require(mon["sprt"]["action"] == "report", "live.monitor.sprt.action は report のみ（判定は知らせるだけで、自動では止めない）")
+        _require(0 < mon["pf_ratio_min"] <= 1, "live.monitor.pf_ratio_min が不正")
         trade_symbols = tuple(cfg["symbols"])
         symbols = tuple(cfg["data"]["symbols"])
         _require(set(trade_symbols) <= set(symbols), "symbols は data.symbols に含まれること")
@@ -168,6 +178,7 @@ class LiveSettings:
             error_repeat_hours=float(nt["error_repeat_hours"]), notify_state_file=str(nt["state_file"]),
             log_dir=lv["log"]["dir"], daily_summary=dict(lv["log"]["daily_summary"]),
             env_names=env, stages=dict(lv["stages"]), risk=dict(cfg["risk"]),
+            monitor={"start": str(mon["start"]), "sprt": dict(mon["sprt"]), "pf_ratio_min": float(mon["pf_ratio_min"])},
         )
 
     def env_keys(self) -> tuple[str, ...]:
