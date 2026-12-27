@@ -86,14 +86,14 @@
   - 人が動かす操作: `--check`（点検だけ）、`--init`（data/live の履歴を作って今まで足す）、`--clear-halt --yes`（最大DDの全停止を解く。ユーザーが見直したあとだけ）
   - **PCでの設定（docs/spec_run_live.md 5章。ユーザーの操作か了承が要る）**: git pull → `.env` に `MT5_TERMINAL_PATH` と `I01_CALENDAR_CSV` → MT5にサービスを登録（画面操作）→ `--init` → `--check` → bat を1回 → タスクスケジューラに登録。**2026-12-26 に全部終わった（結果は docs/spec_run_live.md 5.1）**: サービスはエラー0でコンパイルでき、5か国とも取得。`--init`・`--check` はOK、bat の1回目で Discord に届き、タスクスケジューラ `I-01 hourly` の最初の自動実行（21:00）も exit 0。土曜で市場が閉じているので、足を足しての判定は 2026-12-28（月）の再開後が最初。`--init` の1回目はMT5の起動直後で EURJPY の1本が違って止まり、やり直しで通った（MT5の起動直後に出うる）
   - 残っていることは docs/spec_run_live.md 8章（PCの時計が進んでいる場合は点検で見つけられない、など）
-- T15（発注と照合。デモ口座のみ）: **コードとテストはできた（2026-12-27）。MT5発注コードなので、PRはユーザーがマージする（AIはマージしない）。マージされるまで、T15は完了ではない**
+- T15（発注と照合。デモ口座のみ）: **完了（2026-12-27。PR #31 をユーザーがマージした）。残りは、PCでの発注の確認（下。まだ了承されていない）**
   - 仕様は docs/spec_orders.md。MT5に注文を送るコードは `src/fxsys/execution/mt5_trader.py` だけ（`RealMT5Trader`。どの注文も、送る直前に口座を読み直し、demo でなければ送らない。設定では外せない）。照合と発注の手順は `fxsys.execution.orders.execute`、偽のMT5は `fxsys.execution.fake_trader.FakeTrader`
   - **マージしても発注は始まらない。** `live.mode` は `dry_run` のままで、毎時の入口は `demo` のときだけ `execute` を呼ぶ。`demo` への切り替えはT16でユーザーが行う
   - 動き: 新規はその足で入ると決まった取引だけ（発注の直前の残高でロットを出し直し、損切りを必ず付け、約定価格から置き直す）。台帳で終わった取引のポジションは閉じる。MT5側で先に閉じたポジションと、入らなかった取引（失敗、停止スイッチ、遅れ、見送り）は `data/live/orders_state.json` に覚え、あとから入らない。目印（magic 10101）の無いポジションには触らない。記録は `logs/live/orders_YYYYMM.jsonl`、日次のまとめに「発注（デモ）」の行
   - 手動の停止スイッチ: `D:\FX I-01\STOP` というファイルがあるあいだ、新規の発注をしない（閉じる注文は送る）
-  - **ユーザーに見てほしい点（docs/spec_orders.md 7章）**: 入る足を過ぎた取引にはあとから入らない／台帳で損切り・利確に届いた取引は、MT5に残っていれば成行で閉じる／停止スイッチは新規だけ止める／`I01 ` で始まる文の、対応する取引が無いポジションは閉じる。どれも案
-  - **PCでの発注の確認がまだ**（マージのあと。MT5の操作なので、ユーザーの操作か了承が要る）: `python -m fxsys.execution.check_order`（表示だけ）→ `--yes` で、デモ口座に 0.01ロットを1回建ててすぐ閉じる（docs/spec_orders.md 6章）
-  - **次は T16（デモ発注の試運転: 段階Aのまとめ、発注を有効にする手順）。T15のマージと、段階A（5営業日ほど）の結果が前提。** それに依存しない T17（SPRT、週次のまとめ、3か月の中間判定の表）は先に進められる
+  - **2026-12-27 ユーザー了承（docs/decisions.md）**: 入る足を過ぎた取引にはあとから入らない／台帳で損切り・利確に届いた取引は、MT5に残っていれば成行で閉じる／停止スイッチは新規だけ止める／`I01 ` で始まる文の、対応する取引が無いポジションは閉じる
+  - **PCでの発注の確認がまだ**（MT5の操作なので、ユーザーの操作か了承が要る。2026-12-27 時点で未了承）: `python -m fxsys.execution.check_order`（表示だけ）→ `--yes` で、デモ口座に 0.01ロットを1回建ててすぐ閉じる（docs/spec_orders.md 6章）
+  - **次は T16（デモ発注の試運転: 段階Aのまとめ、発注を有効にする手順）。段階A（5営業日ほど）の結果と、PCでの発注の確認が前提。** それに依存しない T17（SPRT、週次のまとめ、3か月の中間判定の表）は先に進められる
 - 決定事項: docs/decisions.md
 - 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_orders.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
