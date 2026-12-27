@@ -1,4 +1,7 @@
-"""毎時の入口（T14。空運転の起動）。決まりと手順は docs/spec_run_live.md。発注はしない。
+"""毎時の入口（T14。空運転の起動）。決まりと手順は docs/spec_run_live.md。
+
+live.mode が dry_run（空運転）のあいだは発注しない。demo のときだけ、毎時の判定のあとに発注と照合
+（fxsys.execution.orders。T15、docs/spec_orders.md）を行う。demo への切り替えはユーザーが行う（T16）。
 
 使い方（WindowsのPC、`D:\\FX I-01` で。タスクスケジューラからは tools/windows/run_hourly.bat が呼ぶ）:
     python -m fxsys.execution.run_live               毎時の判定を1回動かし、通知する
@@ -7,7 +10,8 @@
     python -m fxsys.execution.run_live --clear-halt  最大DDの全停止の状態を表示する（--yes を付けると解く）
 
 1回の流れ: 前の回が動いていないか確かめる → 足が閉じて20秒たつまで待つ → MT5につなぐ → 経済カレンダーを読む →
-起動時の点検 → 毎時の判定（run_hourly_with_retry）→ 通知（notify_hourly）。例外で止まったら notify_error で知らせる。
+起動時の点検 → 毎時の判定（run_hourly_with_retry）→ （demo のときだけ）発注と照合 → 通知（notify_hourly）。
+例外で止まったら notify_error で知らせる。
 """
 from __future__ import annotations
 
@@ -38,7 +42,8 @@ from fxsys.execution.history import (
 )
 from fxsys.execution.hourly import STATUS_OK, describe, run_hourly_with_retry
 from fxsys.execution.mt5_reader import MT5Error, MT5Reader, clock_skew_seconds, ensure_demo, rates_to_bars
-from fxsys.execution.notify import EV_ERROR, Message, Sink, make_sink, notify_error, notify_hourly
+from fxsys.execution.notify import EV_ERROR, Message, Sink, error_message, make_sink, notify_error, notify_hourly
+from fxsys.execution.orders import execute, kill_switch_on
 from fxsys.execution.settings import LiveSettings, Secrets, env_value, load_secrets
 from fxsys.execution.stops import clear_halt, load_state, state_path
 
@@ -70,6 +75,7 @@ class Paths:
     log_dir: Path
     processed_dir: Path
     calendar_csv: Path | None   # MT5が書き出す calendar.csv。None なら data/processed のカレンダーを読む
+    kill_switch: Path | None = None   # 手動の停止スイッチ（このファイルがあるあいだは新規の発注をしない。T15）
 
     @classmethod
     def from_settings(cls, settings: LiveSettings, cfg: Mapping[str, Any], env_file: Path | None,
@@ -77,7 +83,8 @@ class Paths:
         csv = env_value(settings.calendar_csv_env, env_file, environ)
         return cls(history_dir=root / settings.history_dir, log_dir=root / settings.log_dir,
                    processed_dir=root / cfg["data"]["processed_dir"],
-                   calendar_csv=Path(os.path.expandvars(csv)) if csv else None)   # %APPDATA% などを展開する
+                   calendar_csv=Path(os.path.expandvars(csv)) if csv else None,   # %APPDATA% などを展開する
+                   kill_switch=root / settings.kill_switch_file)
 
 
 # --- 二重に動かさないための印 ---
@@ -198,6 +205,13 @@ def preflight(reader: MT5Reader, settings: LiveSettings, cfg: Mapping[str, Any],
     else:
         out.append(Check(OK, f"通知: {settings.webhook_env} は入っている"))
 
+    if settings.orders_enabled:
+        if not hasattr(reader, "open_market"):
+            out.append(Check(NG, "モードが demo なのに、発注の入口につながっていない"))
+        elif not reader.trade_allowed():
+            out.append(Check(WARN, "MT5の自動売買が許可されていません（MT5の「アルゴリズム取引」のボタンを確認）。新規は入りません"))
+        if kill_switch_on(paths.kill_switch):
+            out.append(Check(WARN, f"停止スイッチ（{paths.kill_switch.name} ファイル）が入っています。新規の発注はしません"))
     mine = reader.positions(settings.order.magic)
     if mine and not settings.orders_enabled:
         out.append(Check(WARN, f"空運転なのに、このシステムの目印（magic {settings.order.magic}）のポジションが "
@@ -251,7 +265,8 @@ def run_once(
 ) -> int:
     """毎時の判定を1回動かして通知する。返り値は終了コード（0=判定した、1=エラー、2=足がそろわず判定せず、3=前の回が動作中）。
 
-    発注はしない。エラーは通知して 1 を返す（例外を外に出さない）。
+    live.mode が demo のときだけ、判定のあとに発注と照合を行う（デモ口座のみ）。dry_run では発注しない。
+    エラーは通知して 1 を返す（例外を外に出さない）。
     """
     reader: MT5Reader | None = None
     try:
@@ -273,7 +288,23 @@ def run_once(
             # 予定切れは notify が自分で知らせるので、点検の注意からは外す（同じことを2回言わない）
             extra = [Message(EV_ERROR, f"⚠ {c.text}") for c in checks
                      if c.level == WARN and "予定が切れている" not in c.text]
-            notify_hourly(result, settings, cfg, sink, paths.history_dir, paths.log_dir, calendar, extra=extra)
+            orders_live = settings.orders_enabled and result.status == STATUS_OK
+            failed = False
+            if orders_live:   # 発注と照合（デモ口座のみ。T15）。止まっても、この回の通知は送る
+                try:
+                    report = execute(result, reader, settings, cfg, paths.history_dir, paths.log_dir,
+                                     paths.kill_switch, clock, sleep)
+                    extra = report.messages + extra
+                    for m in report.messages:
+                        out(m.text)
+                except Exception as e:
+                    failed = True
+                    extra.insert(0, error_message(e, settings, secret_values(secrets)))
+                    out(extra[0].text)
+            notify_hourly(result, settings, cfg, sink, paths.history_dir, paths.log_dir, calendar, extra=extra,
+                          orders_live=orders_live)
+            if failed:
+                return EXIT_ERROR
             return EXIT_OK if result.status == STATUS_OK else EXIT_NOT_JUDGED
     except AlreadyRunning as e:
         out(f"何もしない: {e}")
@@ -338,7 +369,7 @@ def run_clear_halt(reader: MT5Reader, settings: LiveSettings, now_utc: pd.Timest
 def main() -> None:
     from fxsys.execution.mt5_reader import RealMT5
 
-    p = argparse.ArgumentParser(description="I-01 毎時の入口（空運転。発注はしない）")
+    p = argparse.ArgumentParser(description="I-01 毎時の入口（dry_run は発注しない。demo はデモ口座に発注する）")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--check", action="store_true", help="起動前の点検だけ（何も書き換えない）")
     g.add_argument("--init", action="store_true", help="ライブの履歴を作り、MT5の確定足で今まで足す")
@@ -354,6 +385,10 @@ def main() -> None:
     paths = Paths.from_settings(settings, cfg, env_file)
 
     def connect() -> MT5Reader:
+        if settings.orders_enabled:   # 発注の入口は、モードが demo のときだけ作る
+            from fxsys.execution.mt5_trader import RealMT5Trader
+            return RealMT5Trader(terminal_path=secrets.mt5_terminal_path, login=secrets.mt5_login,
+                                 password=secrets.mt5_password, server=secrets.mt5_server)
         return RealMT5(terminal_path=secrets.mt5_terminal_path, login=secrets.mt5_login,
                        password=secrets.mt5_password, server=secrets.mt5_server)
 

@@ -166,6 +166,9 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     exit_signal: market_next_bar  # 決済シグナルは次の足の始まりに成行
     retries: 3
     retry_wait_sec: 5
+    max_entry_delay_min: 10       # 足の始まりからこの分数を過ぎたら、その足の新規は入らない（T15。docs/spec_orders.md）
+    late_entry: skip              # 入る足を過ぎた取引には、あとから入らない（PCが止まっていた、発注に失敗した など）
+    state_file: orders_state.json   # 入った取引・入らなかった取引を覚えるファイル（history_dir の中）
   stops:
     basis: equity               # 日次・月次・最大DDの停止は有効証拠金（含み損益込み）で判定
     max_dd_resume: manual       # 最大DDで全停止したら、ユーザーが見直すまで再開しない

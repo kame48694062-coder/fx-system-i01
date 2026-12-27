@@ -188,13 +188,17 @@ def test_real_reader_errors():
         r.symbol("NOPE")
 
 
-def test_no_order_functions_in_execution_package():
-    """T10の時点で、ライブのコードに発注・変更・決済の呼び出しが無い（発注はT15で、ユーザーがマージする）。"""
+def test_no_order_functions_in_reader_and_fake():
+    """読み取りの入口と偽のMT5には、発注・変更・決済の関数が無い。
+
+    T15で発注の入口（mt5_trader.py）を足した。注文を送る呼び出しがそのファイルだけにあることは
+    tests/test_live_orders.py の test_order_calls_live_only_in_the_trader_file で確かめる。
+    """
     banned = ("order_send", "order_check", "TRADE_ACTION", "ORDER_TYPE", "order_calc")
-    for path in sorted((Path(ROOT) / "src" / "fxsys" / "execution").glob("*.py")):
-        text = path.read_text(encoding="utf-8")
+    for name in ("mt5_reader.py", "fake_mt5.py", "history.py", "hourly.py", "ledger.py"):
+        text = (Path(ROOT) / "src" / "fxsys" / "execution" / name).read_text(encoding="utf-8")
         for word in banned:
-            assert word not in text, f"{path.name} に {word} がある"
+            assert word not in text, f"{name} に {word} がある"
     for cls in (RealMT5, FakeMT5):
         names = [n for n in dir(cls) if not n.startswith("_")]
         assert not [n for n in names if any(w in n.lower() for w in ("order", "send", "buy", "sell", "close_position", "modify"))]

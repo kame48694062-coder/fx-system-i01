@@ -24,6 +24,7 @@ from fxsys.execution.history import load_history
 from fxsys.execution.hourly import LOG_NAME as HOURLY_LOG
 from fxsys.execution.hourly import STATUS_OK
 from fxsys.execution.ledger import EVENT_ENTER, EVENT_EXIT, EVENT_STOPPED, SKIP_COMPARE, STATUS_CLOSED, build_ledger
+from fxsys.execution.orders import fills_summary, format_fills
 from fxsys.execution.notify import EV_DAILY, MODE_TEXT, Message, NotifyState, local_time, reason_text
 from fxsys.execution.settings import LiveSettings
 from fxsys.risk.portfolio import INTRABAR_REASONS, RiskLimits, risk_day
@@ -206,7 +207,7 @@ def build_summary(
             "enters_same": same_in, "exits_same": same_out, "diffs": diff_in + diff_out,
         },
         "spread_pips": spreads, "spread_judge_pips": float(cfg["cost"]["spread_pips_judge"]),
-        "fills": None,   # 約定価格の差。発注を始めてから（T15）
+        "fills": fills_summary(log_dir, start, end),   # 発注と約定（T15）。発注の記録が無ければ None
         "account": last.get("account", {}), "stops": last.get("stops", {}),
         "positions": {"account": sum(1 for p in held if p["taken"]), "virtual": sum(1 for p in held if not p["taken"])},
         "calendar_days_ahead": last.get("calendar", {}).get("days_ahead"),
@@ -248,7 +249,8 @@ def format_summary(s: Mapping[str, Any], settings: LiveSettings) -> str:
         lines.append("　スプレッド（毎時の実行時点、pips）: " + "、".join(
             f"{p} 平均 {v['mean']:.1f}・最大 {v['max']:.1f}" for p, v in s["spread_pips"].items())
             + f"（判定のコストは {s['spread_judge_pips']:.1f}）")
-    lines.append("　約定価格の差: 発注を始めてから記録します" if s["fills"] is None else f"　約定価格の差: {s['fills']}")
+    lines.append("　約定価格の差: 発注を始めてから記録します" if s["fills"] is None
+                 else f"　発注（デモ）: {format_fills(s['fills'])}")
     acc, st = s["account"], s["stops"]
     if acc:
         tail = f"（日 {st['day_change']:+.2%}、月 {st['month_change']:+.2%}、最高値から −{st['drawdown']:.2%}）" if st else ""

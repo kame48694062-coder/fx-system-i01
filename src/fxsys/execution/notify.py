@@ -33,6 +33,7 @@ from fxsys.risk.portfolio import SKIP_DAILY, SKIP_HALT, SKIP_MONTHLY, SKIP_SAME,
 
 EV_SIGNAL = "signal"
 EV_SKIP = "skip"
+EV_ORDER = "order"
 EV_STOP = "stop"
 EV_ERROR = "error"
 EV_HEARTBEAT = "heartbeat"
@@ -199,10 +200,12 @@ def _price(x: Any) -> str:
     return "—" if x is None or pd.isna(x) else f"{float(x):.3f}"
 
 
-def action_messages(result: HourlyResult, settings: LiveSettings) -> list[Message]:
+def action_messages(result: HourlyResult, settings: LiveSettings, orders_live: bool = False) -> list[Message]:
     """この時刻の新規・見送り・決済の文。
 
     比較用のルール（S12）と、見送った仮想の取引の決済は、毎時の通知には出さない（日次のまとめで数える）。
+    orders_live（発注している回。T15）では、新規と決済の文は出さない。実際の約定と決済を、発注の側
+    （fxsys.execution.orders）が知らせる。見送りの文はそのまま出す。
     """
     if result.status != STATUS_OK or result.actions is None:
         return []
@@ -214,6 +217,8 @@ def action_messages(result: HourlyResult, settings: LiveSettings) -> list[Messag
             if a["skip_reason"] == SKIP_COMPARE:
                 continue
             if a["taken"] and not a["blocked"]:
+                if orders_live:
+                    continue
                 out.append(Message(EV_SIGNAL, (
                     f"🟢 新規（{mode}） {head} {a['lot']:.2f}ロット\n"
                     f"　始値 {_price(a['entry_price'])}、損切り {_price(a['sl_price'])}（{a['sl_pips']:.1f}pips）、"
@@ -221,7 +226,7 @@ def action_messages(result: HourlyResult, settings: LiveSettings) -> list[Messag
             else:
                 why = a["blocked"] or a["skip_reason"]
                 out.append(Message(EV_SKIP, f"⚪ 見送り {head}（損切り幅 {a['sl_pips']:.1f}pips）: {reason_text(why)}"))
-        elif a["event"] in (EVENT_EXIT, EVENT_STOPPED) and a["taken"]:
+        elif a["event"] in (EVENT_EXIT, EVENT_STOPPED) and a["taken"] and not orders_live:
             why = EXIT_TEXT.get(a["exit_reason"], str(a["exit_reason"]))
             out.append(Message(EV_SIGNAL, (
                 f"🔵 決済（{mode}） {head} {why} {_price(a['exit_price'])} {float(a['pnl_pips']):+.1f}pips")))
@@ -369,6 +374,7 @@ def notify_hourly(
     log_dir: str | Path | None = None,
     calendar: pd.DataFrame | None = None,
     extra: list[Message] | None = None,
+    orders_live: bool = False,
 ) -> list[Message]:
     """毎時の判定のあとに呼ぶ。この回に出す通知を作って送り、送った印を進める。
 
@@ -384,7 +390,7 @@ def notify_hourly(
     state = load_state(path)
     now = result.now_utc
 
-    messages = action_messages(result, settings)
+    messages = action_messages(result, settings, orders_live)
     stop = stop_message(result, state)
     if stop is not None:
         messages.append(stop)

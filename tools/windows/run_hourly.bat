@@ -1,5 +1,5 @@
 @echo off
-rem I-01 hourly run (dry run, no orders). Called by Windows Task Scheduler every hour at minute 00.
+rem I-01 hourly run. No orders are sent unless live.mode in config/i01.yaml is switched from dry_run. Called by Windows Task Scheduler every hour at minute 00.
 rem Steps and settings: docs/spec_run_live.md
 cd /d "%~dp0..\.."
 set PYTHONPATH=src

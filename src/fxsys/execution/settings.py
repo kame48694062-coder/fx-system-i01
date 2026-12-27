@@ -44,6 +44,9 @@ class OrderRules:
     exit_signal: str
     retries: int
     retry_wait_sec: float
+    max_entry_delay_min: float
+    late_entry: str
+    state_file: str
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,10 @@ class LiveSettings:
         _require(order.sl_tp_from in ("fill_price", "signal_price"), "live.order.sl_tp_from が不正")
         _require(order.exit_signal == "market_next_bar", "live.order.exit_signal は market_next_bar のみ")
         _require(order.retries >= 0 and order.deviation_points >= 0, "live.order の値が不正")
+        _require(order.late_entry == "skip", "live.order.late_entry は skip のみ（入る足を過ぎた取引には、あとから入らない）")
+        _require(0 < order.max_entry_delay_min < 60 and str(order.state_file).strip() != "",
+                 "live.order の max_entry_delay_min・state_file が不正")
+        _require(len(f"{order.comment_prefix} ") <= 8, "live.order.comment_prefix が長すぎる（注文の目印は31字まで）")
         st = lv["stops"]
         _require(st["basis"] in ("equity", "balance"), "live.stops.basis は equity か balance")
         _require(st["max_dd_resume"] == "manual", "live.stops.max_dd_resume は manual のみ（docs/decisions.md）")
