@@ -182,7 +182,7 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     channel: discord
     webhook_env: DISCORD_WEBHOOK_URL   # URLは .env から読む（設定ファイルやログに書かない）
     heartbeat_hours: 24                # 動いている印を送る間隔
-    events: [signal, skip, order, stop, error, heartbeat, daily_summary]
+    events: [signal, skip, order, stop, error, heartbeat, daily_summary, weekly_summary]
     timeout_sec: 10                    # 送信を待つ秒数（T13。docs/spec_notify.md）
     max_chars: 1900                    # 1通の長さの上限（Discord は2000字まで）。超えたら分けて送る
     url_prefixes: ["https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/"]   # これ以外で始まるURLには送らない
@@ -196,6 +196,13 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     mt5_password: MT5_PASSWORD
     mt5_server: MT5_SERVER
     mt5_terminal_path: MT5_TERMINAL_PATH
+  monitor:   # 運用中の監視（T17。docs/spec_monitor.md）。知らせるだけで、発注や停止の動きは変えない
+    start: "2026-12-26"   # 監視を始める日（UTC）。今は段階A（空運転）の開始日。6か月のフォワードの開始日が決まったら（T16）書き換える
+    sprt:
+      alpha: 0.05         # 期待どおりなのに「悪くなった」と誤る確率（案。ユーザーの確認待ち）
+      beta: 0.20          # 悪くなったのに「期待どおり」と誤る確率（案。ユーザーの確認待ち）
+      action: report      # 判定は通知と記録だけ。自動では止めない（止めるかどうかはユーザーが決める）
+    pf_ratio_min: 0.70    # 中間判定: PFがバックテスト（検証期間）のこの割合以上（docs/dev_plan.md の P2）
   stages:
     dry_run_business_days: 5   # 段階Aの長さの目安
     forward_months: 6          # デモ口座フォワード（docs/decisions.md）

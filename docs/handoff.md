@@ -93,9 +93,16 @@
   - 手動の停止スイッチ: `D:\FX I-01\STOP` というファイルがあるあいだ、新規の発注をしない（閉じる注文は送る）
   - **2026-12-27 ユーザー了承（docs/decisions.md）**: 入る足を過ぎた取引にはあとから入らない／台帳で損切り・利確に届いた取引は、MT5に残っていれば成行で閉じる／停止スイッチは新規だけ止める／`I01 ` で始まる文の、対応する取引が無いポジションは閉じる
   - **PCでの発注の確認がまだ**（2026-12-27 ユーザー了承。この文書を書いた時点では、まだ動かしていない）: `python -m fxsys.execution.check_order`（表示だけ）→ `--yes` で、デモ口座に 0.01ロットを1回建ててすぐ閉じる（docs/spec_orders.md 6章）
-  - **次は T16（デモ発注の試運転: 段階Aのまとめ、発注を有効にする手順）。段階A（5営業日ほど）の結果と、PCでの発注の確認が前提。** それに依存しない T17（SPRT、週次のまとめ、3か月の中間判定の表）は先に進められる
+  - **次は T16（デモ発注の試運転: 段階Aのまとめ、発注を有効にする手順）。段階A（5営業日ほど）の結果と、PCでの発注の確認が前提。**
+- T17（運用中の監視）完了（2026-12-27）
+  - 仕様は docs/spec_monitor.md。SPRT は `fxsys.risk.sprt`、監視の表と週次のまとめは `fxsys.execution.monitor`（`python -m fxsys.execution.monitor` で表示）。金曜の日次のまとめのあとに、週次のまとめと監視の表が Discord に届く。どれも知らせるだけで、発注や停止の動きは変えない
+  - 基準は、検証期間（2024年〜）で監視の開始日より前に終わった口座の取引（216回、勝率 43.5%、PF 1.43、平均 +0.112R）。運用中の取引は、開始日（`live.monitor.start`。今は段階Aの 2026-12-26）以降の台帳の取引
+  - **SPRT の α＝0.05・β＝0.20 と、「悪くなった」の置き方（平均 −0.112R、勝率 38.1%）は案で、ユーザーの確認待ち。** 判定は通知だけで、自動では止めない。判定が出るまでの目安は約70〜100回で、半年の取引は約36回なので、6か月のあいだに判定が出ることは少ない（大きな悪化なら十数回で出る）
+  - 中間判定の表は docs/dev_plan.md の P2 の条件を今の値と並べるだけ。「滑り」「照合エラー」の想定内の数値は決まっておらず、ユーザーが判定する
+  - T16でやること: 監視の開始日を6か月のフォワードの開始日に書き換える
+  - **残るタスクは T16 だけ。段階Aの結果（最初の判定は 2026-12-28 の市場再開後、5営業日ほど）とPCでの発注の確認が出るまで、日次タスクで進めるものは無い**
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_orders.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_orders.md、docs/spec_monitor.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）

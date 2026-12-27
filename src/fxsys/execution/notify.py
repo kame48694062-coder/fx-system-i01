@@ -407,6 +407,16 @@ def notify_hourly(
             messages.append(Message(EV_ERROR, redact(
                 f"⚠ 日次のまとめ（{day}）を作れませんでした: {type(e).__name__}: {e}", settings)))
             day = None
+    if day is not None:
+        from fxsys.execution.monitor import weekly_due, write_and_format as write_weekly
+
+        if weekly_due(day):   # 金曜の日次のまとめのあとに、週次のまとめと監視の表（T17）
+            try:
+                messages.append(write_weekly(day, now, settings, cfg, history_dir,
+                                             Path(log_dir) if log_dir is not None else ROOT / settings.log_dir, calendar))
+            except Exception as e:   # 作れなくても、ほかの通知は送る
+                messages.append(Message(EV_ERROR, redact(
+                    f"⚠ 週次のまとめ（{day}）を作れませんでした: {type(e).__name__}: {e}", settings)))
 
     before = dict(state.notices)
     messages = _fresh_notices(messages, state, now, settings)
