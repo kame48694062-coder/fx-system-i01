@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from fxsys.config import ROOT, load_config
-from fxsys.data.bars import DataError
+from fxsys.data.bars import BAR_COLUMNS, DataError
 from fxsys.data.calendar import load_calendar, load_live_calendar
 from fxsys.data.ingest import load_bars
 from fxsys.execution import run_live as rl
@@ -151,7 +151,7 @@ def test_run_once_waits_judges_logs_and_notifies(tmp_path, bars, calendar_csv):
     e.clock.now = NOW + HOUR + pd.Timedelta(seconds=45)
     e.clock.slept.clear()
     assert e.run() == rl.EXIT_OK
-    assert e.clock.slept == [] and len(e.hourly_log()) == 2
+    assert e.clock.slept == [SETTINGS.settle_wait_sec] and len(e.hourly_log()) == 2   # 足す前の取り直しの待ちだけ
 
 
 def test_run_once_same_result_as_processed_calendar(tmp_path, bars, calendar_csv):
@@ -230,7 +230,56 @@ def test_retry_status_when_bars_are_late(tmp_path, bars, calendar_csv):
     e.fake.drop_bars("GBPUSD", [ts("2026-12-02 09:00")])
     assert e.run() == rl.EXIT_NOT_JUDGED
     assert "判定を進められませんでした" in "\n".join(e.sink.texts)
-    assert len(e.clock.slept) == 1 + SETTINGS.data_retries     # 最初の待ち＋取り直しの回数
+    waits = [x for x in e.clock.slept if x != SETTINGS.settle_wait_sec]   # 足す前の取り直しの待ちは別に数える
+    assert len(waits) == 1 + SETTINGS.data_retries             # 最初の待ち＋取り直しの回数
+
+
+def test_partial_bar_at_week_open_recovers_without_a_person(tmp_path, bars, calendar_csv):
+    """2026-12-28 の停止の再現: 作りかけの値で保存された足が次の回に確定していたら、置き直して判定を続け、知らせる。"""
+    e = Env(tmp_path, bars, calendar_csv)
+    t = ts("2026-12-02 09:00")
+    true = bars["EURJPY"].set_index("time").loc[t]
+    e.fake.revise_bar("EURJPY", t, close=(float(true["open"]) + float(true["close"])) / 2 + 0.003,
+                      high=float(true["high"]) + 0.003, tick_volume=int(true["tick_volume"]) // 3)
+    assert e.run() == rl.EXIT_OK                                  # 2回読んでも同じ値だったので、作りかけのまま入る
+    assert load_history(e.paths.history_dir, "EURJPY").set_index("time").loc[t, "close"] != true["close"]
+
+    e.fake.revise_bar("EURJPY", t, **{c: true[c] for c in ("open", "high", "low", "close", "tick_volume")})
+    e.clock.now = NOW + HOUR
+    assert e.run() == rl.EXIT_OK                                  # 前は「値が違う足が1本ある」で毎時止まっていた
+    rec = e.hourly_log()[-1]
+    assert rec["status"] == "ok" and rec["bars"]["EURJPY"]["revised"][0]["new"]["close"] == true["close"]
+    assert sum("置き直しました" in x and "EURJPY" in x for x in e.sink.texts) == 1
+    assert "エラーで止まりました" not in "\n".join(e.sink.texts)
+    for s, b in bars.items():   # 履歴は、最初から正しい値で動かした場合と同じになる（次の判定は確定した値で作り直す）
+        want = b[b["time"] <= ts("2026-12-02 10:00")].reset_index(drop=True)
+        pd.testing.assert_frame_equal(load_history(e.paths.history_dir, s), want[BAR_COLUMNS])
+
+    e.clock.now = NOW + 2 * HOUR                                  # その次の回は、ふつうの回
+    assert e.run() == rl.EXIT_OK and e.hourly_log()[-1]["bars"]["EURJPY"]["revised"] == []
+
+
+def test_moving_bar_is_retried_then_judged(tmp_path, bars, calendar_csv):
+    """足す前の取り直しで値が違えば、その回は足さずに取り直し、落ち着いてから判定する。"""
+    e = Env(tmp_path, bars, calendar_csv)
+    t = ts("2026-12-02 09:00")
+    true = bars["EURJPY"].set_index("time").loc[t]
+    e.fake.revise_bar("EURJPY", t, close=float(true["close"]) + 0.002, high=float(true["high"]) + 0.002,
+                      tick_volume=int(true["tick_volume"]) // 3)
+    plain = e.clock.sleep
+
+    def sleep(sec):   # 取り直しの待ちのあいだにMT5が受け取り終える
+        plain(sec)
+        if sec == SETTINGS.settle_wait_sec:
+            e.fake.revise_bar("EURJPY", t, **{c: true[c] for c in ("open", "high", "low", "close", "tick_volume")})
+
+    code = rl.run_once(e.connect, SETTINGS, CFG, SECRETS, e.sink, e.paths, e.clock, sleep, e.lines.append)
+    recs = e.hourly_log()
+    assert code == rl.EXIT_OK and [r["status"] for r in recs] == ["retry", "ok"]
+    assert recs[0]["bars"]["EURJPY"]["unsettled"] == 1 and "まだ動いている" in recs[0]["reason"]
+    got = load_history(e.paths.history_dir, "EURJPY").set_index("time").loc[t]
+    assert got["close"] == true["close"] and got["tick_volume"] == true["tick_volume"]
+    assert not (e.paths.history_dir / "revised_bars.jsonl").exists()   # 作りかけの値は一度も保存していない
 
 
 def test_lock_blocks_overlap_and_takes_over_stale(tmp_path, bars, calendar_csv):

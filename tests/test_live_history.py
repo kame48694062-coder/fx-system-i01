@@ -1,6 +1,8 @@
 """T10: ライブの履歴へMT5の確定足を足す。足の追加、欠落の検出、止まる条件、PCでの確認スクリプト。"""
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 import pytest
 
@@ -11,6 +13,7 @@ from fxsys.execution.check_read import run_check
 from fxsys.execution.fake_mt5 import FakeMT5
 from fxsys.execution.history import (
     CatchupLimitError,
+    REVISED_LOG,
     HistoryError,
     history_path,
     init_history,
@@ -214,3 +217,134 @@ def test_check_read_stops_on_real_account_and_reports_mismatch(env):
     fake.trade_mode = "real"
     ok, lines = run_check(fake, SETTINGS, CFG, now, processed_dir=processed)
     assert not ok and "NG" in lines[-1] and len(lines) == 3   # 口座の確認で止まり、足は取りにいかない
+
+
+# --- 作りかけの足への備え（2026-12-28。docs/spec_mt5_reader.md 3.1） ---
+def make_partial(fake, full, symbol, t):
+    """MT5が受け取り終える前の足を作る: ティックが少なく、終値が確定した値と違う。確定した値を返す。"""
+    true = full[symbol].set_index("time").loc[t]
+    fake.revise_bar(symbol, t, close=(float(true["open"]) + float(true["close"])) / 2 + 0.003,
+                    high=float(true["high"]) + 0.003, tick_volume=max(int(true["tick_volume"]) // 3, 1))
+    return true
+
+
+def restore(fake, symbol, t, true):
+    fake.revise_bar(symbol, t, **{c: true[c] for c in ("open", "high", "low", "close", "tick_volume")})
+
+
+def test_bar_still_moving_is_not_added(env, full):
+    """少し待って取り直すと値が違う足は足さない（まだ届いていない足と同じ扱い）。落ち着いたら足す。"""
+    fake, live, _ = env
+    t = CUT + 2 * HOUR
+    true = make_partial(fake, full, "EURJPY", t)
+    waits = []
+
+    def sleep(sec):   # 待っているあいだにMT5が受け取り終える
+        waits.append(sec)
+        restore(fake, "EURJPY", t, true)
+
+    res = run(fake, live, ts("2026-12-10 04:00:20"), sleep=sleep)
+    assert waits == [SETTINGS.settle_wait_sec]
+    assert res["EURJPY"].unsettled == 1 and res["EURJPY"].added == 1     # 動いた足と、その後ろの足は足さない
+    assert res["EURJPY"].last == t - HOUR and res["EURJPY"].unknown_gaps == 1
+    assert res["USDJPY"].unsettled == 0 and res["USDJPY"].added == 3
+    assert load_history(live, "EURJPY")["time"].iloc[-1] == t - HOUR
+
+    res = run(fake, live, ts("2026-12-10 04:00:40"), sleep=waits.append)   # 取り直し。値は落ち着いている
+    assert res["EURJPY"].unsettled == 0 and res["EURJPY"].added == 2 and res["EURJPY"].unknown_gaps == 0
+    want = full["EURJPY"][full["EURJPY"]["time"] <= CUT + 3 * HOUR].reset_index(drop=True)
+    pd.testing.assert_frame_equal(load_history(live, "EURJPY"), want[BAR_COLUMNS])
+    assert not (live / REVISED_LOG).exists()
+
+
+def test_no_second_read_when_nothing_to_add(env):
+    fake, live, _ = env
+    waits = []
+    run(fake, live, CUT + HOUR + pd.Timedelta(seconds=20), sleep=waits.append)
+    assert waits == []
+
+
+def test_partial_bar_saved_earlier_is_replaced_once_final(env, full):
+    """週明けの例（2026-12-28）: 作りかけの値で保存された足が、次の回にMT5で確定していたら置き直して続ける。"""
+    fake, live, _ = env
+    t = CUT + HOUR
+    true = make_partial(fake, full, "EURJPY", t)
+    res = run(fake, live, ts("2026-12-10 02:00:20"), sleep=lambda s: None)   # 2回とも同じ作りかけの値だった
+    assert res["EURJPY"].added == 1 and res["EURJPY"].unsettled == 0
+    saved = load_history(live, "EURJPY").set_index("time").loc[t]
+    assert saved["close"] != true["close"] and saved["tick_volume"] < true["tick_volume"]
+
+    restore(fake, "EURJPY", t, true)
+    before = {s: load_history(live, s) for s in SYMBOLS}
+    res = run(fake, live, ts("2026-12-10 03:00:20"), sleep=lambda s: None)
+    (rev,) = res["EURJPY"].revised
+    assert rev["time"] == t.isoformat() and rev["old"]["close"] == saved["close"] and rev["new"]["close"] == true["close"]
+    assert rev["old"]["tick_volume"] == saved["tick_volume"] and rev["new"]["tick_volume"] == true["tick_volume"]
+    assert all(not res[s].revised for s in SYMBOLS if s != "EURJPY")
+    want = full["EURJPY"][full["EURJPY"]["time"] <= CUT + 2 * HOUR].reset_index(drop=True)
+    pd.testing.assert_frame_equal(load_history(live, "EURJPY"), want[BAR_COLUMNS])   # 全部の列がMT5の確定した値
+    for s in SYMBOLS:   # 置き直した1本のほかは、前からあった足を変えていない
+        if s != "EURJPY":
+            pd.testing.assert_frame_equal(load_history(live, s).iloc[:len(before[s])], before[s])
+    logged = [json.loads(x) for x in (live / REVISED_LOG).read_text(encoding="utf-8").splitlines()]
+    assert len(logged) == 1 and logged[0]["symbol"] == "EURJPY" and logged[0]["old"]["close"] == saved["close"]
+
+    res = run(fake, live, ts("2026-12-10 04:00:20"), sleep=lambda s: None)   # 次の回は何も置き直さない
+    assert not res["EURJPY"].revised and len((live / REVISED_LOG).read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.parametrize("case", ["fewer_ticks", "same_ticks", "too_old", "window_off"])
+def test_other_mismatches_still_stop(env, full, case):
+    """置き直すのは「閉じたばかり」で「ティックが増えた」足だけ。ほかの食い違いは今までどおり止まり、何も保存しない。"""
+    fake, live, _ = env
+    t = CUT + HOUR
+    run(fake, live, ts("2026-12-10 02:00:20"))
+    before = {s: load_history(live, s) for s in SYMBOLS}
+    row = before["EURJPY"].set_index("time").loc[t]
+    now, settings = ts("2026-12-10 03:00:20"), SETTINGS
+    ticks = int(row["tick_volume"]) + 500
+    if case == "fewer_ticks":
+        ticks = int(row["tick_volume"]) - 1
+    elif case == "same_ticks":
+        ticks = int(row["tick_volume"])
+    elif case == "too_old":   # 閉じてから revise_window_hours を過ぎた足
+        now = t + HOUR + pd.Timedelta(hours=SETTINGS.revise_window_hours, seconds=20)
+    else:
+        settings = LiveSettings.from_config({**CFG, "live": {**CFG["live"], "run": {**CFG["live"]["run"],
+                                                                                 "revise_window_hours": 0}}})
+    fake.revise_bar("EURJPY", t, close=float(row["close"]) + 0.001, high=float(row["high"]) + 0.001, tick_volume=ticks)
+    fake.advance(now)
+    with pytest.raises(HistoryError, match="EURJPY: 履歴とMT5で値が違う足が 1 本"):
+        update_history(fake, settings, CFG, now, history_dir=live, sleep=lambda s: None)
+    for s in SYMBOLS:
+        pd.testing.assert_frame_equal(load_history(live, s), before[s])
+    assert not (live / REVISED_LOG).exists()
+
+
+def test_replacement_waits_until_the_value_stops_moving(env, full):
+    """置き直す候補の足も、取り直して値が違えば置き直さない（止まりもしない。次の回に回す）。"""
+    fake, live, _ = env
+    t = CUT + HOUR
+    true = make_partial(fake, full, "EURJPY", t)
+    run(fake, live, ts("2026-12-10 02:00:20"))
+    before = load_history(live, "EURJPY")
+    fake.revise_bar("EURJPY", t, tick_volume=int(true["tick_volume"]) - 10, close=float(true["close"]) + 0.001)
+    res = run(fake, live, ts("2026-12-10 02:00:40"), sleep=lambda s: restore(fake, "EURJPY", t, true))
+    assert res["EURJPY"].unsettled == 1 and not res["EURJPY"].revised
+    pd.testing.assert_frame_equal(load_history(live, "EURJPY"), before)
+    res = run(fake, live, ts("2026-12-10 02:01:00"), sleep=lambda s: None)
+    assert res["EURJPY"].unsettled == 0 and len(res["EURJPY"].revised) == 1
+
+
+def test_old_bar_wrong_only_while_mt5_is_syncing_does_not_stop(env, full):
+    """MT5の起動直後の例（2026-12-26 の --init）: 古い足が一時的に違う値で返っても、取り直して値が変われば止まらない。"""
+    fake, live, _ = env
+    before = {s: load_history(live, s) for s in SYMBOLS}
+    t = CUT - 20 * HOUR
+    true = make_partial(fake, full, "EURJPY", t)
+    res = run(fake, live, ts("2026-12-10 02:00:20"), sleep=lambda s: restore(fake, "EURJPY", t, true))
+    assert res["EURJPY"].unsettled == 1 and not res["EURJPY"].revised and res["EURJPY"].added == 1
+    pd.testing.assert_frame_equal(load_history(live, "EURJPY").iloc[:len(before["EURJPY"])], before["EURJPY"])
+    make_partial(fake, full, "EURJPY", t)   # 取り直しても同じ値のままなら、本当の食い違いとして止まる
+    with pytest.raises(HistoryError, match="値が違う"):
+        run(fake, live, ts("2026-12-10 02:00:40"), sleep=lambda s: None)
