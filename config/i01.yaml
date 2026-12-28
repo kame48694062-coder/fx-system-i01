@@ -143,6 +143,8 @@ live:   # P2 ライブ（T9）。docs/spec_live.md。リスクの値は上の ri
     max_catchup_bars: 240       # 再開時に一度に足す足の上限（約2週間）。超えたら止めて通知する
     data_retries: 6             # 確定足がまだ届いていないときに、取り直す回数（T11。docs/spec_hourly.md）
     data_retry_wait_sec: 20     # 取り直すまでに待つ秒数
+    settle_wait_sec: 5          # 足を足す前に、この秒数待ってもう一度取り、値が同じ足だけを足す（作りかけの足を入れない。docs/spec_mt5_reader.md 3.1）
+    revise_window_hours: 6      # 閉じてからこの時間以内の足だけ、MT5のティック数が増えた食い違いをMT5の値に置き直す（0 なら置き直さず止まる）
     lock_file: run_live.lock    # 毎時の入口（T14）が動いているあいだ置く印（history_dir の中）。前の回が終わっていなければ、次の回は何もしない
     lock_stale_minutes: 30      # 印がこれより古ければ、前の回が途中で落ちたものとして引き継ぐ
     clock_behind_warn_sec: 5    # MT5の最後の値動きの時刻がPCの時計よりこの秒数以上先なら、PCの時計の遅れとして知らせる

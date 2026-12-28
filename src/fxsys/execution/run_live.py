@@ -233,15 +233,19 @@ def history_report(reader: MT5Reader, settings: LiveSettings, cfg: Mapping[str, 
         hist = load_history(paths.history_dir, s)
         start = hist["time"].iloc[-1] - OVERLAP
         bars = rates_to_bars(reader.rates_h1(s, start, pd.Timestamp(now_utc) + FETCH_AHEAD), now_utc)
+        revise_from = (pd.Timestamp(now_utc) - pd.Timedelta(hours=settings.revise_window_hours)
+                       if settings.revise_window_hours > 0 else None)
         try:
             _, r = append_bars(hist, bars[bars["time"] >= start], s, cfg["data"]["session"], cfg["data"]["holidays"],
-                               settings.max_catchup_bars, until)
+                               settings.max_catchup_bars, until, revise_from=revise_from)
         except HistoryError as e:
             out.append(Check(NG, str(e)))
             continue
-        level = WARN if r.unknown_gaps else OK
-        out.append(Check(level, f"{s}: 履歴の最後 {hist['time'].iloc[-1]:%Y-%m-%d %H:%M} UTC、重なる {r.overlap_checked} 本が同じ値、"
-                                f"足される確定足 {r.added} 本、欠落 {r.missing_h1} 本（うち要確認の区間 {r.unknown_gaps}）"))
+        level = WARN if r.unknown_gaps or r.revised else OK
+        same = r.overlap_checked - len(r.revised)
+        out.append(Check(level, f"{s}: 履歴の最後 {hist['time'].iloc[-1]:%Y-%m-%d %H:%M} UTC、重なる {same} 本が同じ値、"
+                                f"足される確定足 {r.added} 本、欠落 {r.missing_h1} 本（うち要確認の区間 {r.unknown_gaps}）"
+                                + (f"、次の回にMT5の値へ置き直される閉じたばかりの足 {len(r.revised)} 本" if r.revised else "")))
     return out
 
 
@@ -335,7 +339,7 @@ def run_check(reader: MT5Reader, settings: LiveSettings, cfg: Mapping[str, Any],
 
 
 def run_init(reader: MT5Reader, settings: LiveSettings, cfg: Mapping[str, Any], now_utc: pd.Timestamp,
-             paths: Paths) -> list[str]:
+             paths: Paths, sleep: Callable[[float], None] | None = None) -> list[str]:
     """ライブの履歴を作る（まだ無いペアだけ data/processed から写す）。そのあと、MT5の確定足で今まで足す。
 
     最初の1回は足す本数の上限をかけない（data/processed の最後からの日数ぶん足す）。値の突き合わせは行う。
@@ -344,9 +348,11 @@ def run_init(reader: MT5Reader, settings: LiveSettings, cfg: Mapping[str, Any], 
     created = init_history(paths.history_dir, paths.processed_dir, settings.symbols)
     lines = [f"履歴を作ったペア: {', '.join(created) if created else 'なし（すでにある）'}"]
     for s, r in update_history(reader, settings, cfg, now_utc, history_dir=paths.history_dir,
-                               max_catchup_bars=None).items():
-        lines.append(f"  {s}: 足した確定足 {r.added} 本、最後 {r.last:%Y-%m-%d %H:%M} UTC、重なる {r.overlap_checked} 本が同じ値、"
-                     f"欠落 {r.missing_h1} 本（うち要確認の区間 {r.unknown_gaps}）")
+                               max_catchup_bars=None, sleep=sleep).items():
+        lines.append(f"  {s}: 足した確定足 {r.added} 本、最後 {r.last:%Y-%m-%d %H:%M} UTC、重なる {r.overlap_checked} 本を確認、"
+                     f"欠落 {r.missing_h1} 本（うち要確認の区間 {r.unknown_gaps}）"
+                     + (f"、MT5の値に置き直した足 {len(r.revised)} 本" if r.revised else "")
+                     + (f"、値がまだ動いている足 {r.unsettled} 本（少し待ってもう一度 --init）" if r.unsettled else ""))
     return lines
 
 
@@ -400,7 +406,7 @@ def main() -> None:
         if args.check:
             ok, lines = run_check(reader, settings, cfg, secrets, now, paths)
         elif args.init:
-            ok, lines = True, run_init(reader, settings, cfg, now, paths)
+            ok, lines = True, run_init(reader, settings, cfg, now, paths, _time.sleep)
         else:
             ok, lines = run_clear_halt(reader, settings, now, paths, args.yes)
             ok = ok or not args.yes

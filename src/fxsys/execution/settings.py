@@ -60,6 +60,8 @@ class LiveSettings:
     max_catchup_bars: int
     data_retries: int
     data_retry_wait_sec: float
+    settle_wait_sec: float            # 足す前に、もう一度取り直すまで待つ秒数（作りかけの足を入れない）
+    revise_window_hours: float        # 閉じてからこの時間以内の足だけ、ティック数が増えた食い違いを置き直す（0 なら置き直さない）
     lock_file: str
     lock_stale_minutes: float
     clock_behind_warn_sec: float
@@ -112,6 +114,8 @@ class LiveSettings:
                  "live.run の値が不正")
         _require(lv["run"]["data_retries"] >= 0 and lv["run"]["data_retry_wait_sec"] >= 0,
                  "live.run の data_retries・data_retry_wait_sec が不正")
+        _require(0 <= lv["run"]["settle_wait_sec"] <= 60 and 0 <= lv["run"]["revise_window_hours"] <= 24,
+                 "live.run の settle_wait_sec（0〜60）・revise_window_hours（0〜24）が不正")
         lot = LotRules(**lv["lot"])
         _require(0 < lot.lot_step <= lot.min_lot, "live.lot の min_lot・lot_step が不正")
         _require(lot.rounding == "floor", "live.lot.rounding は floor のみ（リスクを設定より大きくしない）")
@@ -164,6 +168,8 @@ class LiveSettings:
             max_catchup_bars=int(lv["run"]["max_catchup_bars"]),
             data_retries=int(lv["run"]["data_retries"]),
             data_retry_wait_sec=float(lv["run"]["data_retry_wait_sec"]),
+            settle_wait_sec=float(lv["run"]["settle_wait_sec"]),
+            revise_window_hours=float(lv["run"]["revise_window_hours"]),
             lock_file=str(lv["run"]["lock_file"]), lock_stale_minutes=float(lv["run"]["lock_stale_minutes"]),
             clock_behind_warn_sec=float(lv["run"]["clock_behind_warn_sec"]), history_dir=lv["history_dir"],
             require_demo=True, allowed_trade_modes=(DEMO_TRADE_MODE,),

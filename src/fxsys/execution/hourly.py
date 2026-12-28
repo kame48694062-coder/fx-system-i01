@@ -67,7 +67,8 @@ class HourlyResult:
             "asof": _iso(self.asof), "now_utc": _iso(self.now_utc), "status": self.status, "reason": self.reason,
             "mode": self.mode, "market_open": self.market_open, "attempts": self.attempts,
             "bars": {s: {"added": r.added, "last": _iso(r.last), "missing_h1": r.missing_h1,
-                         "unknown_gaps": r.unknown_gaps} for s, r in self.appended.items()},
+                         "unknown_gaps": r.unknown_gaps, "unsettled": r.unsettled,
+                         "revised": list(r.revised)} for s, r in self.appended.items()},
             "calendar": {k: (_iso(v) if isinstance(v, pd.Timestamp) else v) for k, v in self.calendar.items()},
             "account": self.account, "stops": self.stops, "spread_pips": self.spread_pips,
         }
@@ -113,7 +114,11 @@ def not_ready(appended: Mapping[str, AppendResult], forming: Mapping[str, Formin
 
     - 取引時間内なのに届いていない確定足がある（休場に当たらない欠落）
     - 今動いている足が、一部のペアにしか無い（残りのペアはまだ最新まで届いていない）
+    - 少し待って取り直すと値が違う足がある（MT5がまだ受け取り終えていない。docs/spec_mt5_reader.md 3.1）
     """
+    moving = [s for s, r in appended.items() if r.unsettled > 0]
+    if moving:
+        return "MT5の値がまだ動いている確定足がある: " + ", ".join(f"{s}（{appended[s].unsettled}本）" for s in moving)
     late = [s for s, r in appended.items() if r.unknown_gaps > 0]
     if late:
         return "確定足がまだ届いていない: " + ", ".join(
@@ -191,8 +196,11 @@ def run_hourly(
     calendar: pd.DataFrame | None = None,
     log_dir: str | Path | None = None,
     write_log: bool = True,
+    sleep: Callable[[float], None] | None = None,
 ) -> HourlyResult:
     """毎時の判定を1回行う。発注はしない（発注と照合はT15）。
+
+    sleep を渡すと、足を足す前に少し待って取り直し、値が動いている足を入れない（update_history）。
 
     履歴とMT5の値が合わない、足す足が上限を超えた、口座がデモでない、のときは例外で止まる（通知はT13）。
     """
@@ -206,7 +214,7 @@ def run_hourly(
     if calendar is None and cfg["filters"]["news_calendar"]:
         calendar = load_calendar()
 
-    appended = update_history(reader, settings, cfg, now_utc, history_dir=history_dir)
+    appended = update_history(reader, settings, cfg, now_utc, history_dir=history_dir, sleep=sleep)
     forming = forming_bars(reader, settings.symbols, asof)
     result = HourlyResult(asof=asof, now_utc=now_utc, status=STATUS_OK, mode=settings.mode, appended=appended,
                           market_open=any(f is not None for f in forming.values()))
@@ -247,6 +255,7 @@ def run_hourly_with_retry(
     取り直しているあいだに次の足の時刻になったら、そこでやめる（次の毎時の実行に任せる）。
     """
     first = clock()
+    kwargs.setdefault("sleep", sleep)   # 足す前の取り直しにも同じ待ち方を使う
     result = run_hourly(reader, settings, cfg, first, **kwargs)
     while result.status == STATUS_RETRY and result.attempts <= settings.data_retries:
         sleep(settings.data_retry_wait_sec)

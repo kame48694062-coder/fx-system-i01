@@ -86,6 +86,10 @@
   - 人が動かす操作: `--check`（点検だけ）、`--init`（data/live の履歴を作って今まで足す）、`--clear-halt --yes`（最大DDの全停止を解く。ユーザーが見直したあとだけ）
   - **PCでの設定（docs/spec_run_live.md 5章。ユーザーの操作か了承が要る）**: git pull → `.env` に `MT5_TERMINAL_PATH` と `I01_CALENDAR_CSV` → MT5にサービスを登録（画面操作）→ `--init` → `--check` → bat を1回 → タスクスケジューラに登録。**2026-12-26 に全部終わった（結果は docs/spec_run_live.md 5.1）**: サービスはエラー0でコンパイルでき、5か国とも取得。`--init`・`--check` はOK、bat の1回目で Discord に届き、タスクスケジューラ `I-01 hourly` の最初の自動実行（21:00）も exit 0。土曜で市場が閉じているので、足を足しての判定は 2026-12-28（月）の再開後が最初。`--init` の1回目はMT5の起動直後で EURJPY の1本が違って止まり、やり直しで通った（MT5の起動直後に出うる）
   - 残っていることは docs/spec_run_live.md 8章（PCの時計が進んでいる場合は点検で見つけられない、など）
+- 週明けに空運転が止まった不具合の修正（2026-12-28）
+  - 2026-12-28（月）9時（日本時間）の回から、「EURJPY: 履歴とMT5で値が違う足が1本ある」で毎時止まった。週明け最初の足を、MT5が受け取り終える前の値（ティック 306。あとで 1011）で履歴に保存したため。その日の1本はPCで控えを取って取り直した
+  - 直したこと（docs/spec_mt5_reader.md 3.1）: ①足す前に5秒待ってもう一度取り、値が同じ足だけを足す（違えば取り直し） ②閉じて6時間以内で、MT5のティックが増えた食い違いだけは、MT5の値に置き直して続ける（前の値は data/live/revised_bars.jsonl に残し、Discord に知らせる） ③それ以外の食い違いは今までどおり止まる。設定は `live.run.settle_wait_sec`・`revise_window_hours`
+  - 戦略の条件、合格基準、リスク設定、`live.mode`（dry_run）、発注のコード（mt5_trader.py・orders.py）は変えていない。PCへの反映は `D:\FX I-01` で git pull だけ
 - T15（発注と照合。デモ口座のみ）: **完了（2026-12-27。PR #31 をユーザーがマージした）。PCでの発注の確認も 2026-12-28 に済み（下）**
   - 仕様は docs/spec_orders.md。MT5に注文を送るコードは `src/fxsys/execution/mt5_trader.py` だけ（`RealMT5Trader`。どの注文も、送る直前に口座を読み直し、demo でなければ送らない。設定では外せない）。照合と発注の手順は `fxsys.execution.orders.execute`、偽のMT5は `fxsys.execution.fake_trader.FakeTrader`
   - **マージしても発注は始まらない。** `live.mode` は `dry_run` のままで、毎時の入口は `demo` のときだけ `execute` を呼ぶ。`demo` への切り替えはT16でユーザーが行う

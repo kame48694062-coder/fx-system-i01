@@ -264,6 +264,12 @@ def notice_messages(result: HourlyResult, settings: LiveSettings) -> list[Messag
     out: list[Message] = []
     if result.status != STATUS_OK:
         out.append(Message(EV_ERROR, f"⚠ 判定を進められませんでした（{result.attempts}回試行）: {result.reason}"))
+    for r in (x for a in result.appended.values() for x in a.revised):
+        out.append(Message(EV_ERROR, (
+            f"⚠ {r['symbol']} の {local_time(r['time'], settings)} の足を、MT5の確定した値に置き直しました"
+            f"（終値 {r['old']['close']:g} → {r['new']['close']:g}、ティック {r['old']['tick_volume']:.0f} → "
+            f"{r['new']['tick_volume']:.0f}）。保存したときMT5が受け取り終えていなかった足です。"
+            "前の値での判定との違いがあれば、日次のまとめに出ます")))
     cal = result.calendar
     if cal and cal.get("stale"):
         last = "予定なし" if cal.get("last") is None else f"最後の予定 {pd.Timestamp(cal['last']):%Y-%m-%d}"

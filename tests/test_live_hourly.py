@@ -272,7 +272,12 @@ def test_hourly_waits_for_late_bar(tmp_path, bars, calendar):
 
     waits = []
 
+    settles = []
+
     def sleep(sec):   # 待っているあいだに足が届く
+        if sec == SETTINGS.settle_wait_sec:   # 足す前の取り直しの待ち（足す足がある回だけ）
+            settles.append(sec)
+            return
         waits.append(sec)
         if len(waits) == 2:
             fake._bars["GBPUSD"] = pd.concat([fake._bars["GBPUSD"], late]).sort_values("time").reset_index(drop=True)
@@ -281,6 +286,7 @@ def test_hourly_waits_for_late_bar(tmp_path, bars, calendar):
     res = run_hourly_with_retry(fake, SETTINGS, CFG, clock=lambda: next(clock), sleep=sleep, history_dir=live,
                                 calendar=calendar, log_dir=tmp_path / "logs")
     assert res.status == STATUS_OK and res.attempts == 3 and waits == [SETTINGS.data_retry_wait_sec] * 2
+    assert len(settles) == 1   # 足す足があったのは、GBPUSD が届いた回だけ（ほかの3ペアは最初の1回で足してある）
     assert "S02" in set(res.actions["rule"])
 
 
@@ -291,7 +297,8 @@ def test_retry_gives_up(tmp_path, bars, calendar):
     n = {"sleep": 0}
     clock = iter([asof + DELAY + pd.Timedelta(seconds=20 * i) for i in range(20)])
     res = run_hourly_with_retry(fake, SETTINGS, CFG, clock=lambda: next(clock),
-                                sleep=lambda s: n.__setitem__("sleep", n["sleep"] + 1), history_dir=live,
+                                sleep=lambda s: n.__setitem__("sleep", n["sleep"] + (s == SETTINGS.data_retry_wait_sec)),
+                                history_dir=live,
                                 calendar=calendar, write_log=False)
     assert res.status == STATUS_RETRY and n["sleep"] == SETTINGS.data_retries and res.attempts == SETTINGS.data_retries + 1
     # 次の足の時刻になったら、そこでやめる
