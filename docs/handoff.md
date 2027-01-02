@@ -104,9 +104,15 @@
   - **SPRT の α＝0.05・β＝0.20 と、「悪くなった」の置き方（平均 −0.112R、勝率 38.1%）は、2026-12-27 にユーザーが案のまま使うと決めた（docs/decisions.md）。** 判定は通知だけで、自動では止めない。判定が出るまでの目安は約70〜100回で、半年の取引は約36回なので、6か月のあいだに判定が出ることは少ない（大きな悪化なら十数回で出る）
   - 中間判定の表は docs/dev_plan.md の P2 の条件を今の値と並べるだけ。「滑り」「照合エラー」の想定内の数値は決まっておらず、ユーザーが判定する
   - T16でやること: 監視の開始日を6か月のフォワードの開始日に書き換える
-  - **残るタスクは T16 だけ。段階Aの結果（最初の判定は 2026-12-28 の市場再開後、5営業日ほど）とPCでの発注の確認が出るまで、日次タスクで進めるものは無い**
+- T16（デモ発注の試運転）: **進行中。結果待ちでない部分（段階Aのまとめを出す道具、発注を有効にする手順書、様子見の確認項目）は 2027-01-02 に作った。段階Aのまとめはまだ出していない。`live.mode` は `dry_run` のまま**
+  - 仕様と手順は docs/spec_stage_b.md（1章に T16 の流れと、どこまで済んだかの表）。発注のコード、設定、合格基準、リスク設定は変えていない
+  - 段階Aのまとめ: PCの `D:\FX I-01` で `python -m fxsys.execution.stage_a --start 2026-12-28 --end …`（先に `set PYTHONPATH=src`）。記録を読むだけで、MT5にはつながない。docs/spec_P2.md 1章の3つの条件（営業日の数、バックテストとの一致、止まらずに動く）を記録から数えて並べ、日ごとの表、違い、記録の無い時刻、エラーの通知、置き直した足、スプレッドを出す。結果は `logs\live\stage_a\`。進むかどうかは決めない（ユーザーが判定）
+  - 日次のまとめ（`fxsys.execution.daily.build_summary`）は、作った台帳を受け取れるようにしただけで、出る値は同じ（`load_h1_and_ledger`）
+  - **次にすること**: ①PCで段階Aのまとめを出す（読み取りだけ。PC作業なのでユーザーの了承が要る。市場が開いていた日が5日になるのは 2027-01-04（月）の取引日が終わる 1/5 朝7時すぎの見込み）→ 結果を docs/spec_stage_b.md 2.1 に書く ②ユーザーが段階Bへ進むかを判定 ③進むなら、`live.mode` を `demo` に変えるだけのPRを作る（**発注を有効にする変更なので、ユーザーがマージする**）→ PCでの手順は同文書 3章（`STOP` を置いて取り込み、点検、1回通してから `STOP` を消す）④様子見（1〜2週間。同 4章）のあと、ユーザーが6か月のフォワードの開始日を決め、`live.monitor.start` を書き換える
+  - 先に分かっていること: 2026-12-28 の日本時間9時・10時の2回は判定の記録が無い（上の「週明けに空運転が止まった不具合」）ので、「止まらずに動く」は「満たさない」と出る見込み。どう見るかはユーザーが判定する
+  - **日次タスクで進められるものは、PCでのまとめ（①）が出るまで無い**
 - 決定事項: docs/decisions.md
-- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_orders.md、docs/spec_monitor.md、docs/spec_common.md
+- 仕様: docs/spec_I-01.md（タスク一覧T1〜T8、P2のT9〜T17）、docs/spec_P2.md、docs/spec_live.md、docs/spec_mt5_reader.md、docs/spec_hourly.md、docs/spec_lot_stops.md、docs/spec_notify.md、docs/spec_run_live.md、docs/spec_orders.md、docs/spec_monitor.md、docs/spec_stage_b.md、docs/spec_common.md
 - フェーズ: docs/dev_plan.md
 
 ## 関連する資料（Googleドライブ・スプレッドシート）

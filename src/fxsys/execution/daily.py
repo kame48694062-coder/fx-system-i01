@@ -135,6 +135,22 @@ def compare(live: pd.DataFrame, expected: pd.DataFrame, fields: list[str], what:
     return same, diffs
 
 
+def load_h1_and_ledger(
+    now_utc: pd.Timestamp,
+    settings: LiveSettings,
+    cfg: Mapping[str, Any],
+    history_dir: Path,
+    calendar: pd.DataFrame | None,
+) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+    """now_utc の時点で確定している足の履歴と、その全部の足で作り直した台帳（バックテスト）。"""
+    asof = pd.Timestamp(now_utc).floor("h")
+    h1 = {s: load_history(history_dir, s) for s in settings.symbols}
+    h1 = {s: b[b["time"] < asof].reset_index(drop=True) for s, b in h1.items()}
+    if cfg["filters"]["news_calendar"] and calendar is None:
+        calendar = load_calendar()
+    return h1, build_ledger(h1, cfg, calendar, asof, None)
+
+
 def build_summary(
     day: str,
     now_utc: pd.Timestamp,
@@ -143,13 +159,16 @@ def build_summary(
     history_dir: Path,
     log_dir: Path,
     calendar: pd.DataFrame | None,
+    prepared: tuple[Mapping[str, pd.DataFrame], pd.DataFrame] | None = None,
 ) -> dict[str, Any]:
-    """取引日 day のまとめ（JSONにできる辞書）。"""
+    """取引日 day のまとめ（JSONにできる辞書）。
+
+    prepared は、now_utc までの履歴と、それで作った台帳（`load_h1_and_ledger` の返り値）。
+    何日ぶんも続けて作るとき（段階Aのまとめ）に、台帳を1回だけ作って渡す。無ければここで作る。
+    """
     limits = RiskLimits.from_config(dict(cfg))
     start, end = day_window(day, limits)
-    asof = pd.Timestamp(now_utc).floor("h")
-    h1 = {s: load_history(history_dir, s) for s in settings.symbols}
-    h1 = {s: b[b["time"] < asof].reset_index(drop=True) for s, b in h1.items()}
+    h1, ledger = prepared if prepared is not None else load_h1_and_ledger(now_utc, settings, cfg, history_dir, calendar)
     records = read_hourly_log(log_dir, start, end)
 
     # 市場が開いていた時刻（売買するペアのどれかに足がある時刻）と、判定の記録
@@ -166,9 +185,6 @@ def build_summary(
     blocked = main[main["taken"] & (main["blocked"] != "")]
     skipped = main[~main["taken"]]
 
-    if cfg["filters"]["news_calendar"] and calendar is None:
-        calendar = load_calendar()
-    ledger = build_ledger(h1, cfg, calendar, asof, None)
     exp_enters, exp_exits = expected_actions(ledger, start, end)
     if not records:   # まだ動かしていない日、PCが1日止まっていた日。1件ずつの違いは並べない
         enters, exits = enters.iloc[0:0], exits.iloc[0:0]
